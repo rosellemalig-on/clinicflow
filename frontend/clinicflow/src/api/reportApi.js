@@ -5,4 +5,5 @@
 
 import api from "./api";
 
-export const getReportSummary = () => api.get("/reports/summary");
+export const getReportSummary = (staffId) =>
+  api.get(staffId ? `/reports/summary?staffId=${staffId}` : "/reports/summary");

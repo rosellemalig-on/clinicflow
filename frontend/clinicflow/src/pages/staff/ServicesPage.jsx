@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { SchedulePicker } from "@/components/common/SchedulePicker";
+import DoctorServicesBox from "@/components/common/DoctorServicesBox";
 import {
   createDefaultSchedule,
   formatDoctorSchedule,
@@ -465,6 +466,8 @@ export default function ServicesPage() {
           </div>
         </section>
       )}
+
+      {showDoctors && <DoctorServicesBox />}
     </div>
   );
 }

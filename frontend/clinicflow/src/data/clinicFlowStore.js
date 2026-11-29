@@ -171,7 +171,7 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
       appointmentApi.getAppointments(patientId),
       isStaff ? queueApi.getQueueSnapshot(null) : myQueueApi.getMyQueue(patientId),
       notificationApi.getNotifications(patientId),
-      isStaff ? reportApi.getReportSummary() : Promise.resolve(null),
+      isStaff ? reportApi.getReportSummary(session?.staffId) : Promise.resolve(null),
       historyApi.getVisitHistory(patientId),
       appointmentApi.getSlotsByDate(targetDate),
       isStaff ? Promise.resolve(null) : patientApi.getPatientProfile(patientId),

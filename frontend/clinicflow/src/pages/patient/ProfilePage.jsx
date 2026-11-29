@@ -92,6 +92,32 @@ function ProfileForm({ initialPatient, onSave, onEdit, saving }) {
             />
           </label>
 
+          <label className="block min-w-0">
+            <span className="mb-1.5 block text-xs font-semibold text-[#062b26]">Gender</span>
+            <select
+              name="sex"
+              value={form.sex}
+              onChange={handleChange}
+              className={INPUT_CLASS}
+            >
+              <option value="">Select gender</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+
+          <label className="block min-w-0">
+            <span className="mb-1.5 block text-xs font-semibold text-[#062b26]">Address</span>
+            <input
+              name="address"
+              value={form.address}
+              onChange={handleChange}
+              placeholder="e.g., Lahug, Cebu City"
+              className={INPUT_CLASS}
+            />
+          </label>
+
           <label className="block min-w-0 sm:col-span-2">
             <span className="mb-1.5 block text-xs font-semibold text-[#062b26]">
               Emergency Contact

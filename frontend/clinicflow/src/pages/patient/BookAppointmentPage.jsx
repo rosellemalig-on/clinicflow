@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSlotsForDate, useClinicFlowStore } from '../../data/clinicFlowStore';
 import { getTodayIso, isPastIsoDate } from '@/lib/schedule';
+import { getDoctorServices } from '@/api/doctorServiceApi';
 
 function SelectDropdown({ label, placeholder, options, selectedValue, onSelect, helperText }) {
   const [open, setOpen] = useState(false);
@@ -127,11 +128,12 @@ function SelectDropdown({ label, placeholder, options, selectedValue, onSelect, 
 export default function BookAppointmentPage() {
   const { state, bookAppointment, loadSlotsForDate } = useClinicFlowStore();
   const activeServices = state.services.filter((s) => s.active);
-  const availableDoctors = state.doctors.filter((d) => d.available);
+  const allAvailableDoctors = state.doctors.filter((d) => d.available);
 
   const todayIso = getTodayIso();
   const [serviceId, setServiceId] = useState(activeServices[0]?.id || '');
-  const [doctorName, setDoctorName] = useState(availableDoctors[0]?.name || '');
+  const [doctorName, setDoctorName] = useState(allAvailableDoctors[0]?.name || '');
+  const [doctorServices, setDoctorServices] = useState([]);
   const [date, setDate] = useState(todayIso);
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [alertState, setAlertState] = useState(null);
@@ -141,9 +143,24 @@ export default function BookAppointmentPage() {
     loadSlotsForDate(date);
   }, [date, loadSlotsForDate]);
 
+  // load which doctor handles which service (doctor_services table)
+  useEffect(() => {
+    getDoctorServices()
+      .then(setDoctorServices)
+      .catch(() => setDoctorServices([]));
+  }, []);
+
   const effectiveServiceId = activeServices.some((s) => s.id === serviceId)
     ? serviceId
     : activeServices[0]?.id || '';
+  // show only the doctors linked to the chosen service
+  // (if none are linked yet, show all doctors so booking still works)
+  const chosenServiceId = activeServices.find((s) => s.id === effectiveServiceId)?.serviceId;
+  const doctorsForService = allAvailableDoctors.filter((d) =>
+    doctorServices.some((l) => l.doctorId === d.doctorId && l.serviceId === chosenServiceId)
+  );
+  const availableDoctors = doctorsForService.length > 0 ? doctorsForService : allAvailableDoctors;
+
   const effectiveDoctorName = availableDoctors.some((d) => d.name === doctorName)
     ? doctorName
     : availableDoctors[0]?.name || '';

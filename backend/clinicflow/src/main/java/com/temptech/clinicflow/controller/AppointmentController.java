@@ -54,7 +54,7 @@ public class AppointmentController {
         if (body != null && body.get("patientId") != null) {
             String digits = String.valueOf(body.get("patientId")).replaceAll("[^0-9]", "");
             if (!digits.isEmpty()) {
-                patientId = Integer.parseInt(digits);
+                patientId = Integer.valueOf(digits);//patientId = Integer.parseInt(digits);
             }
         }
         return appointmentService.cancelByPatient(id, patientId);

@@ -1,6 +1,7 @@
 package com.temptech.clinicflow.service;
 
 import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,7 +10,12 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 import com.temptech.clinicflow.entity.Appointment;
+import com.temptech.clinicflow.entity.QueueEntry;
+import com.temptech.clinicflow.entity.Report;
 import com.temptech.clinicflow.repository.AppointmentRepository;
+import com.temptech.clinicflow.repository.QueueEntryRepository;
+import com.temptech.clinicflow.repository.ReportRepository;
+import com.temptech.clinicflow.repository.StaffRepository;
 
 // ============================================================
 // OWNER   : Padilla
@@ -20,12 +26,22 @@ import com.temptech.clinicflow.repository.AppointmentRepository;
 public class ReportService {
 
     private final AppointmentRepository appointmentRepository;
+    private final ReportRepository reportRepository;
+    private final QueueEntryRepository queueEntryRepository;
+    private final StaffRepository staffRepository;
 
-    public ReportService(AppointmentRepository appointmentRepository) {
+    public ReportService(
+            AppointmentRepository appointmentRepository,
+            ReportRepository reportRepository,
+            QueueEntryRepository queueEntryRepository,
+            StaffRepository staffRepository) {
         this.appointmentRepository = appointmentRepository;
+        this.reportRepository = reportRepository;
+        this.queueEntryRepository = queueEntryRepository;
+        this.staffRepository = staffRepository;
     }
 
-    public Map<String, Object> getSummary() {
+    public Map<String, Object> getSummary(Integer staffId) {
         List<Appointment> appointments = appointmentRepository.findAll();
 
         Map<DayOfWeek, String> labels = new LinkedHashMap<>();
@@ -66,10 +82,34 @@ public class ReportService {
                 .map(Map.Entry::getKey)
                 .orElse("General Consultation");
 
+        // save today's summary into the reports table (one row per day)
+        saveTodayReport(appointments.size(), topService, staffId);
+
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalAppointments", appointments.size());
         result.put("mostRequestedService", topService);
         result.put("dailyStats", dailyStats);
         return result;
+    }
+
+    private void saveTodayReport(int totalPatients, String topService, Integer staffId) {
+        int skipped = 0;
+        for (QueueEntry entry : queueEntryRepository.findAll()) {
+            if ("Skipped".equalsIgnoreCase(entry.getStatus())) {
+                skipped++;
+            }
+        }
+
+        LocalDate today = LocalDate.now();
+        // use today's row if it already exists, so there is only one row per day
+        Report report = reportRepository.findByReportDate(today).orElse(new Report());
+        report.setReportDate(today);
+        report.setTotalPatients(totalPatients);
+        report.setSkippedCount(skipped);
+        report.setTopService(topService);
+        if (staffId != null) {
+            report.setStaff(staffRepository.findById(staffId).orElse(null));
+        }
+        reportRepository.save(report);
     }
 }
