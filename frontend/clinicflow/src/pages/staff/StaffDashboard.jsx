@@ -11,9 +11,13 @@ export default function StaffDashboard() {
   const completedCount = state.queue.entries.filter((e) => e.status === "Completed").length;
   const totalQueueItems = Math.max(1, waitingCount + servingCount + completedCount);
 
-  const nowServingLabel = servingEntry
-    ? servingEntry.code
-    : `Q-${String(state.queue.nowServingNumber).padStart(3, "0")}`;
+  const servingEntries = state.queue.entries.filter((e) => e.status === "Serving");
+  const nowServingLabel =
+    servingEntries.length > 1
+      ? `${servingEntries.length} doctors`
+      : servingEntry
+        ? servingEntry.code
+        : "—";
 
   const mostRequestedService = useMemo(() => {
     const counts = {};
@@ -48,7 +52,12 @@ export default function StaffDashboard() {
     {
       label: "Now serving",
       value: nowServingLabel,
-      sub: servingEntry ? servingEntry.patientName : "Ready for next call",
+      sub:
+        servingEntries.length > 1
+          ? servingEntries.map((e) => `${e.code} ${e.doctorName}`).join(" · ")
+          : servingEntry
+            ? `${servingEntry.patientName} · ${servingEntry.doctorName}`
+            : "Ready for next call",
       surface: "border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/70",
       bar: "bg-emerald-600",
       subColor: "text-emerald-700",
@@ -73,7 +82,6 @@ export default function StaffDashboard() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      {/* Colored Operations Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-6 text-white shadow-xl shadow-teal-950/15 sm:p-7">
         <div className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-teal-400/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 size-48 rounded-full bg-emerald-300/10 blur-2xl" />
@@ -108,7 +116,6 @@ export default function StaffDashboard() {
         </div>
       </section>
 
-      {/* 4 Color-Tinted KPI Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((item) => (
           <div
@@ -129,7 +136,6 @@ export default function StaffDashboard() {
         ))}
       </div>
 
-      {/* Bottom Cards */}
       <div className="mt-6 grid gap-4 lg:grid-cols-[1.55fr_1fr]">
         <section className="rounded-2xl border border-teal-200/80 border-l-4 border-l-teal-600 bg-gradient-to-r from-teal-50/45 to-white p-6 shadow-2xs">
           <div className="flex items-start justify-between gap-4">

@@ -2,34 +2,36 @@ package com.temptech.clinicflow.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.temptech.clinicflow.entity.Appointment;
+import com.temptech.clinicflow.entity.Doctor;
 import com.temptech.clinicflow.entity.Queue;
 import com.temptech.clinicflow.entity.QueueEntry;
 import com.temptech.clinicflow.entity.VisitHistory;
 import com.temptech.clinicflow.repository.AppointmentRepository;
+import com.temptech.clinicflow.repository.DoctorRepository;
 import com.temptech.clinicflow.repository.QueueEntryRepository;
 import com.temptech.clinicflow.repository.QueueRepository;
 import com.temptech.clinicflow.repository.VisitHistoryRepository;
 
-// ============================================================
-// OWNER   : Padilla
-// FEATURE : Queue Management
-// ============================================================
-
 @Service
 public class QueueService {
+
+    private static final int AVG_MINUTES_PER_PATIENT = 5;
 
     private final QueueRepository queueRepository;
     private final QueueEntryRepository queueEntryRepository;
     private final AppointmentRepository appointmentRepository;
     private final VisitHistoryRepository visitHistoryRepository;
+    private final DoctorRepository doctorRepository;
     private final NotificationService notificationService;
 
     public QueueService(
@@ -37,12 +39,14 @@ public class QueueService {
             QueueEntryRepository queueEntryRepository,
             AppointmentRepository appointmentRepository,
             VisitHistoryRepository visitHistoryRepository,
+            DoctorRepository doctorRepository,
             NotificationService notificationService
     ) {
         this.queueRepository = queueRepository;
         this.queueEntryRepository = queueEntryRepository;
         this.appointmentRepository = appointmentRepository;
         this.visitHistoryRepository = visitHistoryRepository;
+        this.doctorRepository = doctorRepository;
         this.notificationService = notificationService;
     }
 
@@ -50,98 +54,179 @@ public class QueueService {
         Queue queue = queueRepository.findTopByOrderByQueueIdDesc().orElse(null);
         List<QueueEntry> entries = queueEntryRepository.findAllByOrderByQueueEntryIdAsc();
 
-        QueueEntry serving = entries.stream()
-                .filter(e -> "Serving".equals(e.getStatus()))
-                .findFirst()
-                .orElse(null);
+        List<Map<String, Object>> tickets = patientId != null
+                ? buildPatientTickets(entries, patientId)
+                : List.of();
+        Map<String, Object> primary = tickets.isEmpty() ? null : tickets.get(0);
 
-        int nowServingNumber = serving != null
-                ? parseQueueNum(serving.getQueueNumber())
-                : (queue != null ? queue.getNowServing() : 0);
-
-        QueueEntry patientEntry = null;
-        if (patientId != null) {
-            List<QueueEntry> patientEntries = entries.stream()
-                    .filter(e -> e.getAppointment().getPatient().getPatientId().equals(patientId))
-                    .toList();
-            patientEntry = patientEntries.stream()
-                    .filter(e -> "Serving".equals(e.getStatus())
-                            || "Waiting".equals(e.getStatus())
-                            || "On Hold".equals(e.getStatus()))
-                    .reduce((first, second) -> second)
-                    .orElseGet(() -> patientEntries.isEmpty() ? null : patientEntries.get(patientEntries.size() - 1));
-        } else if (!entries.isEmpty()) {
-            patientEntry = entries.get(entries.size() - 1);
-        }
-
-        int patientQueueNumber = patientEntry != null
-                ? parseQueueNum(patientEntry.getQueueNumber())
-                : 0;
-        String patientQueueStatus = patientEntry != null ? patientEntry.getStatus() : null;
-        boolean hasActiveTicket = patientEntry != null
-                && !"Completed".equalsIgnoreCase(patientQueueStatus)
-                && !"Skipped".equalsIgnoreCase(patientQueueStatus)
-                && !"Cancelled".equalsIgnoreCase(patientQueueStatus);
-        String patientServiceName = patientEntry != null
-                && patientEntry.getAppointment().getResolvedService() != null
-                ? patientEntry.getAppointment().getResolvedService().getServiceName()
-                : null;
-        String patientDoctorName = patientEntry != null
-                && patientEntry.getAppointment().getResolvedDoctor() != null
-                ? patientEntry.getAppointment().getResolvedDoctor().getDoctorName()
-                : null;
-        Integer patientAppointmentId = patientEntry != null && patientEntry.getAppointment() != null
-                ? patientEntry.getAppointment().getAppointmentId()
-                : null;
-        String patientScheduledAt = null;
-        if (patientEntry != null && patientEntry.getAppointment() != null
-                && patientEntry.getAppointment().getSlot() != null
-                && patientEntry.getAppointment().getSlot().getSlotDate() != null
-                && patientEntry.getAppointment().getSlot().getStartTime() != null) {
-            patientScheduledAt = LocalDateTime.of(
-                    patientEntry.getAppointment().getSlot().getSlotDate(),
-                    patientEntry.getAppointment().getSlot().getStartTime()
-            ).toString();
+        int nowServingNumber;
+        int totalInQueue;
+        if (primary != null) {
+            nowServingNumber = (Integer) primary.get("nowServingNumber");
+            totalInQueue = (Integer) primary.get("totalInQueue");
+        } else {
+            QueueEntry serving = entries.stream()
+                    .filter(e -> "Serving".equals(e.getStatus()))
+                    .findFirst()
+                    .orElse(null);
+            nowServingNumber = serving != null
+                    ? QueueSupport.parseQueueNum(serving.getQueueNumber())
+                    : (queue != null ? queue.getNowServing() : 0);
+            totalInQueue = entries.size();
         }
 
         List<Map<String, Object>> entryDtos = entries.stream().map(e -> {
             Appointment apt = e.getAppointment();
+            Doctor doc = apt.getResolvedDoctor();
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", String.valueOf(e.getQueueEntryId()));
             row.put("queueEntryId", e.getQueueEntryId());
-            row.put("number", parseQueueNum(e.getQueueNumber()));
+            row.put("number", QueueSupport.parseQueueNum(e.getQueueNumber()));
             row.put("code", e.getQueueNumber());
             row.put("patientName", apt.getPatient().getUser().getName());
             row.put("serviceName", apt.getResolvedService() != null ? apt.getResolvedService().getServiceName() : "");
+            row.put("doctorId", doc != null ? doc.getDoctorId() : null);
+            row.put("doctorName", doc != null ? doc.getDoctorName() : "");
+            row.put("appointmentId", apt.getAppointmentId());
             row.put("status", e.getStatus());
             return row;
         }).toList();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("nowServingNumber", nowServingNumber);
-        result.put("patientQueueNumber", patientQueueNumber);
-        result.put("patientQueueCode", patientEntry != null ? patientEntry.getQueueNumber() : null);
-        result.put("patientQueueStatus", patientQueueStatus);
-        result.put("hasActiveTicket", hasActiveTicket);
-        result.put("patientServiceName", patientServiceName);
-        result.put("patientDoctorName", patientDoctorName);
-        result.put("patientAppointmentId", patientAppointmentId);
-        result.put("patientScheduledAt", patientScheduledAt);
-        result.put("totalInQueue", entries.size());
-        result.put("avgMinutesPerPatient", 5);
+        result.put("patientQueueNumber", primary != null ? primary.get("number") : 0);
+        result.put("patientQueueCode", primary != null ? primary.get("code") : null);
+        result.put("patientQueueStatus", primary != null ? primary.get("status") : null);
+        result.put("hasActiveTicket", primary != null && Boolean.TRUE.equals(primary.get("active")));
+        result.put("patientServiceName", primary != null ? primary.get("serviceName") : null);
+        result.put("patientDoctorName", primary != null ? primary.get("doctorName") : null);
+        result.put("patientAppointmentId", primary != null ? primary.get("appointmentId") : null);
+        result.put("patientScheduledAt", primary != null ? primary.get("scheduledAt") : null);
+        result.put("totalInQueue", totalInQueue);
+        result.put("avgMinutesPerPatient", AVG_MINUTES_PER_PATIENT);
         result.put("entries", entryDtos);
+        result.put("tickets", tickets);
+        result.put("doctorQueues", buildDoctorQueues(entries));
         return result;
     }
 
-    @Transactional
-    public Map<String, Object> performAction(String action, Integer targetEntryId, Integer patientId) {
-        Queue queue = queueRepository.findTopByOrderByQueueIdDesc().orElse(null);
-        List<QueueEntry> entries = queueEntryRepository.findAllByOrderByQueueEntryIdAsc();
+    private List<Map<String, Object>> buildPatientTickets(List<QueueEntry> allEntries, Integer patientId) {
+        List<QueueEntry> mine = allEntries.stream()
+                .filter(e -> e.getAppointment() != null
+                        && e.getAppointment().getPatient() != null
+                        && patientId.equals(e.getAppointment().getPatient().getPatientId()))
+                .toList();
+        if (mine.isEmpty()) return List.of();
 
-        QueueEntry currentServing = entries.stream()
-                .filter(e -> "Serving".equals(e.getStatus()))
-                .findFirst()
-                .orElse(null);
+        List<QueueEntry> active = mine.stream()
+                .filter(e -> QueueSupport.isActive(e.getStatus()))
+                .sorted(Comparator
+                        .comparing((QueueEntry e) -> !"Serving".equalsIgnoreCase(e.getStatus()))
+                        .thenComparing(e -> scheduledAt(e), Comparator.nullsLast(Comparator.<LocalDateTime>naturalOrder()))
+                        .thenComparing(QueueEntry::getQueueEntryId))
+                .toList();
+
+        List<QueueEntry> shown = active.isEmpty() ? List.of(mine.get(mine.size() - 1)) : active;
+
+        return shown.stream()
+                .map(e -> ticketDto(e, entriesForDoctor(allEntries, QueueSupport.doctorIdOf(e))))
+                .toList();
+    }
+
+    private Map<String, Object> ticketDto(QueueEntry entry, List<QueueEntry> doctorEntries) {
+        Appointment apt = entry.getAppointment();
+        Doctor doc = apt.getResolvedDoctor();
+        int number = QueueSupport.parseQueueNum(entry.getQueueNumber());
+        boolean active = QueueSupport.isActive(entry.getStatus());
+
+        QueueEntry serving = findServing(doctorEntries);
+        int peopleAhead = 0;
+        if (active && !"Serving".equalsIgnoreCase(entry.getStatus())) {
+            peopleAhead = (serving != null ? 1 : 0)
+                    + (int) doctorEntries.stream()
+                            .filter(e -> "Waiting".equalsIgnoreCase(e.getStatus())
+                                    && e.getQueueEntryId() < entry.getQueueEntryId())
+                            .count();
+        }
+
+        int processedBefore = (int) doctorEntries.stream()
+                .filter(e -> ("Completed".equalsIgnoreCase(e.getStatus()) || "Skipped".equalsIgnoreCase(e.getStatus()))
+                        && e.getQueueEntryId() < entry.getQueueEntryId())
+                .count();
+        int progress;
+        if ("Serving".equalsIgnoreCase(entry.getStatus()) || "Completed".equalsIgnoreCase(entry.getStatus())) {
+            progress = 100;
+        } else if (!active) {
+            progress = 0;
+        } else if (peopleAhead == 0) {
+            progress = 100;
+        } else {
+            progress = Math.round(100f * processedBefore / (processedBefore + peopleAhead));
+        }
+
+        Map<String, Object> t = new LinkedHashMap<>();
+        t.put("queueEntryId", entry.getQueueEntryId());
+        t.put("appointmentId", apt.getAppointmentId());
+        t.put("doctorId", doc != null ? doc.getDoctorId() : null);
+        t.put("doctorName", doc != null ? doc.getDoctorName() : "");
+        t.put("serviceName", apt.getResolvedService() != null ? apt.getResolvedService().getServiceName() : "");
+        t.put("code", entry.getQueueNumber());
+        t.put("number", number);
+        t.put("status", entry.getStatus());
+        t.put("active", active);
+        t.put("nowServingNumber", nowServingNumber(doctorEntries));
+        t.put("nowServingCode", nowServingCode(doctorEntries));
+        t.put("peopleAhead", peopleAhead);
+        t.put("estimatedWaitMinutes", peopleAhead * AVG_MINUTES_PER_PATIENT);
+        t.put("progressPercent", progress);
+        t.put("totalInQueue", (int) doctorEntries.stream().filter(e -> QueueSupport.isActive(e.getStatus())).count());
+        LocalDateTime when = scheduledAt(entry);
+        t.put("scheduledAt", when != null ? when.toString() : null);
+        return t;
+    }
+
+    private List<Map<String, Object>> buildDoctorQueues(List<QueueEntry> allEntries) {
+        return doctorRepository.findAll().stream().map(doc -> {
+            List<QueueEntry> de = entriesForDoctor(allEntries, doc.getDoctorId());
+            QueueEntry serving = findServing(de);
+            Map<String, Object> q = new LinkedHashMap<>();
+            q.put("doctorId", doc.getDoctorId());
+            q.put("doctorName", doc.getDoctorName());
+            q.put("specialty", doc.getSpecialization());
+            q.put("nowServingNumber", nowServingNumber(de));
+            q.put("nowServingCode", nowServingCode(de));
+            q.put("servingEntryId", serving != null ? serving.getQueueEntryId() : null);
+            q.put("servingPatientName", serving != null ? serving.getAppointment().getPatient().getUser().getName() : null);
+            q.put("servingServiceName", serving != null && serving.getAppointment().getResolvedService() != null
+                    ? serving.getAppointment().getResolvedService().getServiceName() : null);
+            q.put("waiting", countStatus(de, "Waiting"));
+            q.put("onHold", countStatus(de, "On Hold"));
+            q.put("completed", countStatus(de, "Completed"));
+            q.put("total", de.size());
+            return q;
+        }).toList();
+    }
+
+    @Transactional
+    public Map<String, Object> performAction(String action, Integer targetEntryId, Integer patientId, Integer doctorId) {
+        Queue queue = queueRepository.findTopByOrderByQueueIdDesc().orElse(null);
+        List<QueueEntry> allEntries = queueEntryRepository.findAllByOrderByQueueEntryIdAsc();
+
+        Integer scopeDoctorId = doctorId;
+        if (targetEntryId != null) {
+            QueueEntry targetEntry = allEntries.stream()
+                    .filter(e -> e.getQueueEntryId().equals(targetEntryId))
+                    .findFirst()
+                    .orElse(null);
+            if (targetEntry != null) {
+                scopeDoctorId = QueueSupport.doctorIdOf(targetEntry);
+            }
+        } else if (doctorId == null) {
+            throw new IllegalArgumentException("Please select a doctor's queue first.");
+        }
+
+        List<QueueEntry> entries = entriesForDoctor(allEntries, scopeDoctorId);
+        QueueEntry currentServing = findServing(entries);
 
         if ("CALL_NEXT".equalsIgnoreCase(action)) {
             if (currentServing != null) {
@@ -172,13 +257,13 @@ public class QueueService {
                 nextWaiting.setStatus("Serving");
                 queueEntryRepository.save(nextWaiting);
 
-                int servingNum = parseQueueNum(nextWaiting.getQueueNumber());
                 if (queue != null) {
-                    queue.setNowServing(servingNum);
+                    queue.setNowServing(QueueSupport.parseQueueNum(nextWaiting.getQueueNumber()));
                     queueRepository.save(queue);
                 }
 
-                // Notify upcoming waiting patients
+                Doctor doc = nextWaiting.getAppointment().getResolvedDoctor();
+                String withDoctor = doc != null ? " with " + doc.getDoctorName() : "";
                 List<QueueEntry> stillWaiting = entries.stream()
                         .filter(e -> "Waiting".equals(e.getStatus()) && !e.getQueueEntryId().equals(nextWaiting.getQueueEntryId()))
                         .toList();
@@ -192,7 +277,8 @@ public class QueueService {
                                 upcoming.getAppointment(),
                                 "next",
                                 "You are next in line!",
-                                "Now serving " + nextWaiting.getQueueNumber() + ". Please proceed near the consultation room."
+                                "Now serving " + nextWaiting.getQueueNumber() + withDoctor
+                                        + ". Please proceed near the consultation room."
                         );
                     } else {
                         notificationService.createNotification(
@@ -200,7 +286,8 @@ public class QueueService {
                                 upcoming.getAppointment(),
                                 "approaching",
                                 "Your turn is approaching",
-                                "Now serving " + nextWaiting.getQueueNumber() + ". " + ahead + " patients ahead of you."
+                                "Now serving " + nextWaiting.getQueueNumber() + withDoctor + ". "
+                                        + ahead + " patients ahead of you."
                         );
                     }
                 }
@@ -228,7 +315,7 @@ public class QueueService {
                         nextWaiting.setStatus("Serving");
                         queueEntryRepository.save(nextWaiting);
                         if (queue != null) {
-                            queue.setNowServing(parseQueueNum(nextWaiting.getQueueNumber()));
+                            queue.setNowServing(QueueSupport.parseQueueNum(nextWaiting.getQueueNumber()));
                             queueRepository.save(queue);
                         }
                     }
@@ -247,7 +334,7 @@ public class QueueService {
                 target.setStatus("Serving");
                 queueEntryRepository.save(target);
                 if (queue != null) {
-                    queue.setNowServing(parseQueueNum(target.getQueueNumber()));
+                    queue.setNowServing(QueueSupport.parseQueueNum(target.getQueueNumber()));
                     queueRepository.save(queue);
                 }
             }
@@ -266,9 +353,46 @@ public class QueueService {
         return currentServing;
     }
 
-    private int parseQueueNum(String code) {
-        if (code == null) return 0;
-        String digits = code.replaceAll("[^0-9]", "");
-        return digits.isEmpty() ? 0 : Integer.parseInt(digits);
+    private List<QueueEntry> entriesForDoctor(List<QueueEntry> all, Integer doctorId) {
+        return all.stream()
+                .filter(e -> Objects.equals(QueueSupport.doctorIdOf(e), doctorId))
+                .toList();
+    }
+
+    private QueueEntry findServing(List<QueueEntry> doctorEntries) {
+        return doctorEntries.stream()
+                .filter(e -> "Serving".equals(e.getStatus()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private QueueEntry lastCalled(List<QueueEntry> doctorEntries) {
+        QueueEntry serving = findServing(doctorEntries);
+        if (serving != null) return serving;
+        return doctorEntries.stream()
+                .filter(e -> "Completed".equals(e.getStatus()) || "Skipped".equals(e.getStatus()))
+                .max(Comparator.comparingInt(e -> QueueSupport.parseQueueNum(e.getQueueNumber())))
+                .orElse(null);
+    }
+
+    private int nowServingNumber(List<QueueEntry> doctorEntries) {
+        QueueEntry last = lastCalled(doctorEntries);
+        return last != null ? QueueSupport.parseQueueNum(last.getQueueNumber()) : 0;
+    }
+
+    private String nowServingCode(List<QueueEntry> doctorEntries) {
+        QueueEntry last = lastCalled(doctorEntries);
+        return last != null ? last.getQueueNumber() : null;
+    }
+
+    private int countStatus(List<QueueEntry> doctorEntries, String status) {
+        return (int) doctorEntries.stream().filter(e -> status.equalsIgnoreCase(e.getStatus())).count();
+    }
+
+    private LocalDateTime scheduledAt(QueueEntry entry) {
+        if (entry.getAppointment() == null || entry.getAppointment().getSlot() == null) return null;
+        var slot = entry.getAppointment().getSlot();
+        if (slot.getSlotDate() == null || slot.getStartTime() == null) return null;
+        return LocalDateTime.of(slot.getSlotDate(), slot.getStartTime());
     }
 }

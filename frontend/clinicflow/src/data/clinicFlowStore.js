@@ -59,6 +59,8 @@ const INITIAL_STATE = {
     totalInQueue: 0,
     avgMinutesPerPatient: 5,
     entries: [],
+    tickets: [],
+    doctorQueues: [],
   },
   notifications: [],
   dailyStats: DEFAULT_DAILY_STATS,
@@ -235,6 +237,8 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
             totalInQueue: queueRes.value.totalInQueue ?? 0,
             avgMinutesPerPatient: queueRes.value.avgMinutesPerPatient ?? 5,
             entries: Array.isArray(queueRes.value.entries) ? queueRes.value.entries : [],
+            tickets: Array.isArray(queueRes.value.tickets) ? queueRes.value.tickets : [],
+            doctorQueues: Array.isArray(queueRes.value.doctorQueues) ? queueRes.value.doctorQueues : [],
           }
         : prev.queue,
       notifications: incomingNotifications ?? prev.notifications,
@@ -500,12 +504,13 @@ export function useClinicFlowStore() {
     await refreshClinicFlowStore();
   }, []);
 
-  const queueAction = useCallback(async (action, targetEntryId = null) => {
+  const queueAction = useCallback(async (action, targetEntryId = null, doctorId = null) => {
     const session = getActiveSession();
     const entryId = resolveNumericId(currentState.queue.entries, targetEntryId, 'queueEntryId');
     await queueApi.performQueueAction({
       action,
       entryId,
+      doctorId,
       patientId: getScopedPatientId(session),
     });
     await refreshClinicFlowStore();

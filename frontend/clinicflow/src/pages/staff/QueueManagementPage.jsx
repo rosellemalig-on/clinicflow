@@ -3,6 +3,7 @@
 // FEATURE : Feature 8 Queue Management
 // ============================================================
 
+import { useState } from "react";
 import { useClinicFlowStore } from "@/data/clinicFlowStore";
 
 const ENTRY_STYLES = {
@@ -34,14 +35,46 @@ const ENTRY_STYLES = {
 
 export default function QueueManagementPage() {
   const { state, queueAction } = useClinicFlowStore();
-  const servingEntry = state.queue.entries.find((e) => e.status === "Serving");
-  const waitingCount = state.queue.entries.filter((e) => e.status === "Waiting").length;
-  const onHoldCount = state.queue.entries.filter((e) => e.status === "On Hold").length;
-  const completedCount = state.queue.entries.filter((e) => e.status === "Completed").length;
+  const [selectedDoctorId, setSelectedDoctorId] = useState(null);
+
+  const doctorQueues = state.queue.doctorQueues || [];
+  const activeQueue =
+    doctorQueues.find((q) => q.doctorId === selectedDoctorId) || doctorQueues[0] || null;
+  const doctorId = activeQueue?.doctorId ?? null;
+
+  const entries = state.queue.entries.filter((e) => e.doctorId === doctorId);
+  const servingEntry = entries.find((e) => e.status === "Serving");
+  const waitingCount = entries.filter((e) => e.status === "Waiting").length;
+  const onHoldCount = entries.filter((e) => e.status === "On Hold").length;
+  const completedCount = entries.filter((e) => e.status === "Completed").length;
 
   return (
     <div className="mx-auto max-w-6xl">
-      {/* Colored Now Serving & Queue Control Hero */}
+      {doctorQueues.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {doctorQueues.map((q) => {
+            const isActive = q.doctorId === doctorId;
+            return (
+              <button
+                key={q.doctorId}
+                type="button"
+                onClick={() => setSelectedDoctorId(q.doctorId)}
+                className={`rounded-xl border px-3.5 py-2 text-left text-xs transition ${
+                  isActive
+                    ? "border-[#062b26] bg-[#062b26] text-white shadow-md"
+                    : "border-teal-200 bg-white text-[#062b26] hover:border-teal-600"
+                }`}
+              >
+                <span className="block text-sm font-bold">{q.doctorName}</span>
+                <span className={isActive ? "text-teal-200" : "text-slate-500"}>
+                  {q.waiting} waiting · serving {q.nowServingCode || "—"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-6 text-white shadow-xl shadow-teal-950/15 sm:p-7">
         <div className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-teal-400/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 size-48 rounded-full bg-emerald-300/10 blur-2xl" />
@@ -53,7 +86,7 @@ export default function QueueManagementPage() {
                 Front desk queue control
               </p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                Queue Management
+                Queue Management{activeQueue ? ` — ${activeQueue.doctorName}` : ""}
               </h1>
             </div>
 
@@ -80,7 +113,7 @@ export default function QueueManagementPage() {
               <p className="mt-1 break-words text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
                 {servingEntry
                   ? `${servingEntry.code} — ${servingEntry.patientName}`
-                  : `Q-${String(state.queue.nowServingNumber).padStart(3, "0")}`}
+                  : activeQueue?.nowServingCode || "—"}
               </p>
               <p className="mt-1 text-sm text-teal-100/85">
                 {servingEntry ? servingEntry.serviceName : "Ready for next patient"}
@@ -90,22 +123,25 @@ export default function QueueManagementPage() {
             <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
-                onClick={() => queueAction("CALL_NEXT")}
-                className="rounded-xl bg-teal-400 px-5 py-2.5 text-xs font-extrabold tracking-wide text-[#052622] shadow-sm transition hover:bg-teal-300 sm:text-sm"
+                disabled={doctorId == null}
+                onClick={() => queueAction("CALL_NEXT", null, doctorId)}
+                className="rounded-xl bg-teal-400 px-5 py-2.5 text-xs font-extrabold tracking-wide text-[#052622] shadow-sm transition hover:bg-teal-300 disabled:opacity-50 sm:text-sm"
               >
                 CALL NEXT
               </button>
               <button
                 type="button"
-                onClick={() => queueAction("HOLD")}
-                className="rounded-xl bg-amber-200 px-4 py-2.5 text-xs font-bold text-amber-950 transition hover:bg-amber-300 sm:text-sm"
+                disabled={doctorId == null}
+                onClick={() => queueAction("HOLD", null, doctorId)}
+                className="rounded-xl bg-amber-200 px-4 py-2.5 text-xs font-bold text-amber-950 transition hover:bg-amber-300 disabled:opacity-50 sm:text-sm"
               >
                 Hold Current
               </button>
               <button
                 type="button"
-                onClick={() => queueAction("SKIP")}
-                className="rounded-xl bg-rose-200 px-4 py-2.5 text-xs font-bold text-rose-950 transition hover:bg-rose-300 sm:text-sm"
+                disabled={doctorId == null}
+                onClick={() => queueAction("SKIP", null, doctorId)}
+                className="rounded-xl bg-rose-200 px-4 py-2.5 text-xs font-bold text-rose-950 transition hover:bg-rose-300 disabled:opacity-50 sm:text-sm"
               >
                 Skip Current
               </button>
@@ -118,12 +154,12 @@ export default function QueueManagementPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-[#062b26]">Queue Entries &amp; Live Statuses</h2>
           <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800">
-            {state.queue.entries.length} total ticket{state.queue.entries.length === 1 ? "" : "s"}
+            {entries.length} total ticket{entries.length === 1 ? "" : "s"}
           </span>
         </div>
 
         <div className="mt-4 space-y-2.5">
-          {state.queue.entries.map((entry) => {
+          {entries.map((entry) => {
             const style = ENTRY_STYLES[entry.status] || ENTRY_STYLES.Waiting;
             return (
               <div
@@ -148,7 +184,7 @@ export default function QueueManagementPage() {
                     entry.status !== "Cancelled" && (
                     <button
                       type="button"
-                      onClick={() => queueAction("RECALL", entry.id)}
+                      onClick={() => queueAction("RECALL", entry.id, doctorId)}
                       className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800"
                     >
                       Recall / Call
@@ -158,9 +194,9 @@ export default function QueueManagementPage() {
               </div>
             );
           })}
-          {state.queue.entries.length === 0 && (
+          {entries.length === 0 && (
             <p className="rounded-xl border border-teal-100 bg-teal-50/40 py-8 text-center text-sm text-slate-500">
-              No patients in the queue yet.
+              No patients in this doctor&apos;s queue yet.
             </p>
           )}
         </div>

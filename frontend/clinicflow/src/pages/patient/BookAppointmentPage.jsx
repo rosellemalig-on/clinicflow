@@ -143,7 +143,6 @@ export default function BookAppointmentPage() {
     loadSlotsForDate(date);
   }, [date, loadSlotsForDate]);
 
-  // load which doctor handles which service (doctor_services table)
   useEffect(() => {
     getDoctorServices()
       .then(setDoctorServices)
@@ -153,8 +152,7 @@ export default function BookAppointmentPage() {
   const effectiveServiceId = activeServices.some((s) => s.id === serviceId)
     ? serviceId
     : activeServices[0]?.id || '';
-  // show only the doctors linked to the chosen service
-  // (if none are linked yet, show all doctors so booking still works)
+
   const chosenServiceId = activeServices.find((s) => s.id === effectiveServiceId)?.serviceId;
   const doctorsForService = allAvailableDoctors.filter((d) =>
     doctorServices.some((l) => l.doctorId === d.doctorId && l.serviceId === chosenServiceId)
@@ -171,6 +169,18 @@ export default function BookAppointmentPage() {
   const selectedSlot = slotsForDate.find((slot) => slot.id === selectedSlotId) || null;
   const openSlotCount = slotsForDate.filter((slot) => slot.booked < slot.capacity).length;
   const fullSlotCount = slotsForDate.length - openSlotCount;
+
+  const myPatientId = state.patient.patientId;
+  const myBookedTimes = new Set(
+    state.appointments
+      .filter(
+        (apt) =>
+          apt.date === date &&
+          apt.status !== 'Cancelled' &&
+          (myPatientId == null || apt.patientId === myPatientId),
+      )
+      .map((apt) => apt.time),
+  );
 
   const serviceOptions = activeServices.map((s) => ({
     value: s.id,
@@ -205,6 +215,13 @@ export default function BookAppointmentPage() {
       setAlertState({ type: 'error', text: 'Please select a time slot first.' });
       return;
     }
+    if (selectedSlot && myBookedTimes.has(selectedSlot.time)) {
+      setAlertState({
+        type: 'error',
+        text: `You already have an appointment on ${date} at ${selectedSlot.time}. You cannot book the same schedule time twice.`,
+      });
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -234,7 +251,6 @@ export default function BookAppointmentPage() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      {/* Colored Header Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-6 text-white shadow-xl shadow-teal-950/15 sm:p-7">
         <div className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-teal-400/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 size-48 rounded-full bg-emerald-300/10 blur-2xl" />
@@ -291,7 +307,6 @@ export default function BookAppointmentPage() {
       )}
 
       <form onSubmit={handleBook} className="mt-6 space-y-5">
-        {/* Step 1: Service & Doctor */}
         <section className="rounded-2xl border border-teal-200/70 bg-white p-5 shadow-2xs sm:p-6">
           <div className="mb-4 flex items-center gap-2.5">
             <span className="flex size-6 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white">
@@ -320,7 +335,6 @@ export default function BookAppointmentPage() {
           </div>
         </section>
 
-        {/* Step 2: Date & Time Slots */}
         <section className="rounded-2xl border border-teal-200/70 bg-gradient-to-b from-white to-teal-50/35 p-5 shadow-2xs sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -381,6 +395,7 @@ export default function BookAppointmentPage() {
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
               {slotsForDate.map((slot) => {
                 const isFull = slot.booked >= slot.capacity;
+                const alreadyBooked = myBookedTimes.has(slot.time);
                 const isSelected = selectedSlotId === slot.id;
                 const spotsLeft = Math.max(0, slot.capacity - slot.booked);
 
@@ -388,13 +403,15 @@ export default function BookAppointmentPage() {
                   <button
                     type="button"
                     key={slot.id}
-                    disabled={isFull}
+                    disabled={isFull || alreadyBooked}
                     onClick={() => {
                       setSelectedSlotId(slot.id);
                       setAlertState(null);
                     }}
                     className={`rounded-xl border px-3.5 py-3 text-left transition ${
-                      isFull
+                      alreadyBooked
+                        ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500'
+                        : isFull
                         ? 'cursor-not-allowed border-rose-200 bg-rose-50/90 text-rose-800'
                         : isSelected
                           ? 'border-[#062b26] bg-[#062b26] text-white shadow-md shadow-teal-950/15 ring-2 ring-teal-500/35'
@@ -411,7 +428,9 @@ export default function BookAppointmentPage() {
                     </div>
                     <div
                       className={`mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium ${
-                        isFull
+                        alreadyBooked
+                          ? 'text-slate-500'
+                          : isFull
                           ? 'text-rose-700'
                           : isSelected
                             ? 'text-teal-200'
@@ -420,7 +439,9 @@ export default function BookAppointmentPage() {
                     >
                       <span
                         className={`size-1.5 rounded-full ${
-                          isFull
+                          alreadyBooked
+                            ? 'bg-slate-400'
+                            : isFull
                             ? 'bg-rose-500'
                             : isSelected
                               ? 'bg-teal-300'
@@ -428,7 +449,11 @@ export default function BookAppointmentPage() {
                         }`}
                         aria-hidden="true"
                       />
-                      {isFull ? 'Slot Full' : `${spotsLeft} slot${spotsLeft === 1 ? '' : 's'} left`}
+                      {alreadyBooked
+                        ? 'Already booked by you'
+                        : isFull
+                          ? 'Slot Full'
+                          : `${spotsLeft} slot${spotsLeft === 1 ? '' : 's'} left`}
                     </div>
                   </button>
                 );
@@ -437,7 +462,6 @@ export default function BookAppointmentPage() {
           </div>
         </section>
 
-        {/* Colored Summary & Confirm Footer */}
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#052622] p-5 text-white shadow-lg shadow-teal-950/15 sm:px-6">
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-[.16em] text-teal-300">

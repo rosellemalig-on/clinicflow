@@ -35,7 +35,8 @@ public class QueueController {
         String action = String.valueOf(actionVal).trim();
         Integer entryId = parseIntOrNull(body.containsKey("entryId") ? body.get("entryId") : body.get("queueEntryId"));
         Integer patientId = parseIntOrNull(body.get("patientId"));
-        return queueService.performAction(action, entryId, patientId);
+        Integer doctorId = parseIntOrNull(body.get("doctorId"));
+        return queueService.performAction(action, entryId, patientId, doctorId);
     }
 
     private Integer parseIntOrNull(Object raw) {
