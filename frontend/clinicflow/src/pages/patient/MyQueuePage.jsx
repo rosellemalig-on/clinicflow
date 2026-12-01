@@ -100,6 +100,146 @@ function getCancellationState(apt, nowMs, queueStatus = null) {
   return { canCancel: true, locked: false, reason: "" };
 }
 
+function ticketStatusText(ticket) {
+  const { status, peopleAhead } = ticket;
+  if (status === "Completed") return "Visit completed";
+  if (status === "On Hold") return "Your queue ticket is on hold";
+  if (status === "Skipped") return "Ticket skipped — please check with front desk";
+  if (status === "Serving") return "It's your turn now!";
+  if (peopleAhead <= 1) return "You are next in line";
+  if (peopleAhead <= 3) return "Approaching — stay near the clinic";
+  return "In queue";
+}
+
+function QueueTicketCard({
+  ticket,
+  appointment,
+  nowMs,
+  avgMinutes,
+  confirmingId,
+  setConfirmingId,
+  cancellingId,
+  onConfirmCancel,
+}) {
+  const finished = ticket.status === "Completed" || ticket.status === "Skipped";
+  const progressPct = !ticket.active
+    ? ticket.status === "Completed"
+      ? 100
+      : 0
+    : ticket.progressPercent >= 100
+      ? 100
+      : Math.max(8, ticket.progressPercent);
+  const cancelState = getCancellationState(appointment, nowMs, ticket.status);
+  const confirmKey = `hero-${appointment?.id}`;
+
+  return (
+    <section className="rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-5 text-white shadow-xl shadow-teal-950/15 sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold tracking-[.12em] text-teal-200/80">
+            {(ticket.serviceName || "CLINIC QUEUE").toUpperCase()}
+            {ticket.doctorName ? ` · ${ticket.doctorName.toUpperCase()}` : ""}
+          </p>
+          <p className="mt-1 text-lg font-bold sm:text-xl">{ticketStatusText(ticket)}</p>
+          {ticket.doctorName && (
+            <p className="mt-1 text-xs text-teal-200/85">{ticket.doctorName}&apos;s queue</p>
+          )}
+          {appointment && ticket.active && (
+            <p className="mt-0.5 text-xs text-teal-200/85">
+              Scheduled: {appointment.date} at {appointment.time}
+            </p>
+          )}
+        </div>
+        <span className="shrink-0 rounded-full bg-teal-400 px-3 py-1 text-xs font-bold text-[#062b26]">
+          {ticket.status || "Live Status"}
+        </span>
+      </div>
+
+      <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="rounded-xl bg-white p-4 text-[#062b26]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Your Number</p>
+          <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">{ticket.code}</p>
+        </div>
+        <div className="rounded-xl bg-[#0f766e] p-4 text-white">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-teal-100/85">Now Serving</p>
+          <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">{ticket.nowServingCode || "—"}</p>
+        </div>
+        <div className="rounded-xl bg-[#113e38] p-4 text-white">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-teal-100/80">People Ahead</p>
+          <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">{finished ? 0 : ticket.peopleAhead}</p>
+        </div>
+        <div className="rounded-xl bg-[#fde68a] p-4 text-[#062b26]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#5b4b12]">Est. Wait</p>
+          <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">
+            {finished ? "0 min" : `${ticket.peopleAhead * (avgMinutes || 5)} min`}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-6">
+        <div className="mb-2 flex items-center justify-between text-xs font-medium text-teal-100 sm:text-sm">
+          <span>Queue Progress Toward Your Turn</span>
+          <strong className="text-white">{progressPct}%</strong>
+        </div>
+        <div className="h-3 w-full overflow-hidden rounded-full bg-white/15">
+          <div
+            className="h-full rounded-full bg-teal-300 transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      </div>
+
+      {ticket.active && appointment && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-4">
+          {cancelState.canCancel ? (
+            confirmingId === confirmKey ? (
+              <>
+                <p className="text-xs font-medium text-amber-200">
+                  Cancel {appointment.serviceName} ({appointment.date} at {appointment.time})?
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingId(null)}
+                    className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                  >
+                    Keep appointment
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancellingId === appointment.id}
+                    onClick={() => onConfirmCancel(appointment)}
+                    className="rounded-lg bg-rose-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-rose-600 disabled:opacity-60"
+                  >
+                    {cancellingId === appointment.id ? "Cancelling…" : "Yes, cancel"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-teal-100/80">
+                  Need to reschedule? You can cancel up to 20 minutes before your appointment.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingId(confirmKey)}
+                  className="rounded-xl border border-rose-300/45 bg-rose-500/20 px-3.5 py-2 text-xs font-bold text-rose-100 transition hover:bg-rose-500/35"
+                >
+                  Cancel appointment
+                </button>
+              </>
+            )
+          ) : (
+            <p className="text-xs font-medium text-amber-200/95">
+              Cancellation locked: {cancelState.reason}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function MyQueuePage() {
   const { state, cancelAppointment } = useClinicFlowStore();
   const [historyFilter, setHistoryFilter] = useState("all");
@@ -115,72 +255,19 @@ export default function MyQueuePage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const {
-    nowServingNumber,
-    patientQueueNumber,
-    patientQueueCode,
-    patientQueueStatus,
-    hasActiveTicket,
-    patientServiceName,
-    patientDoctorName,
-    patientAppointmentId,
-    avgMinutesPerPatient,
-  } = state.queue;
+  const { avgMinutesPerPatient } = state.queue;
 
-  const hasTicket =
-    patientQueueNumber > 0 && patientQueueStatus !== "Cancelled";
-  const isActiveTicket = hasActiveTicket && hasTicket;
-  const peopleAhead = hasTicket ? Math.max(0, patientQueueNumber - nowServingNumber) : 0;
-  const estWaitMin = peopleAhead * avgMinutesPerPatient;
-  const progressPct =
-    !hasTicket
-      ? 0
-      : patientQueueStatus === "Completed" ||
-          patientQueueStatus === "Serving" ||
-          patientQueueNumber <= 1
-        ? 100
-        : Math.min(100, Math.max(8, Math.round((nowServingNumber / patientQueueNumber) * 100)));
-
-  const statusText = !hasTicket
-    ? "No active queue ticket yet"
-    : patientQueueStatus === "Completed"
-      ? "Visit completed"
-      : patientQueueStatus === "On Hold"
-        ? "Your queue ticket is on hold"
-        : patientQueueStatus === "Skipped"
-          ? "Ticket skipped — please check with front desk"
-          : patientQueueStatus === "Serving" || peopleAhead === 0
-            ? "It's your turn now!"
-            : peopleAhead === 1
-              ? "You are next in line"
-              : peopleAhead <= 3
-                ? "Approaching — stay near the clinic"
-                : "In queue";
-
-  const badgeLabel = !hasTicket ? "Not in Queue" : patientQueueStatus || "Live Status";
-  const serviceHeading = (patientServiceName || "CLINIC QUEUE").toUpperCase();
-
-  const activeAppointment =
-    (patientAppointmentId != null
-      ? state.appointments.find((a) => a.appointmentId === patientAppointmentId)
-      : null) ||
-    (patientQueueCode
-      ? state.appointments.find(
-          (a) => a.queueNumber === patientQueueCode && a.status === "Confirmed",
-        )
-      : null) ||
-    null;
-
-  const activeCancelState = getCancellationState(
-    activeAppointment,
-    nowMs,
-    patientQueueStatus,
-  );
+  const tickets = (state.queue.tickets || []).filter((t) => t.status !== "Cancelled");
+  const findAppointment = (ticket) =>
+    state.appointments.find((a) => a.appointmentId === ticket.appointmentId) || null;
 
   const approachingAlert = state.notifications.find(
     (n) => !n.read && (n.type === "approaching" || n.type === "next"),
   );
-  const showQueueAlert = Boolean(approachingAlert) || (isActiveTicket && peopleAhead <= 3);
+  const soonTicket = tickets.find(
+    (tk) => tk.active && tk.status === "Waiting" && tk.peopleAhead <= 3,
+  );
+  const showQueueAlert = Boolean(approachingAlert) || Boolean(soonTicket);
 
   const filteredAppointments = state.appointments.filter((apt) =>
     historyFilter === "all" ? true : apt.status === historyFilter,
@@ -213,7 +300,7 @@ export default function MyQueuePage() {
         Queue &amp; Appointment History
       </h1>
       <p className="mt-1.5 text-sm text-slate-500">
-        Track your current queue position in real time and manage or cancel upcoming appointments (up to 20 minutes before schedule).
+        Each doctor has their own queue, so you get a separate tracker for every doctor you are booked with. Cancel upcoming appointments up to 20 minutes before schedule.
       </p>
 
       {cancelFeedback && (
@@ -228,147 +315,37 @@ export default function MyQueuePage() {
         </div>
       )}
 
-      {/* Live Queue Tracker */}
-      <section className="mt-6 rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-5 text-white shadow-xl shadow-teal-950/15 sm:p-7">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold tracking-[.12em] text-teal-200/80">
-              {serviceHeading}
-              {patientDoctorName ? ` · ${patientDoctorName.toUpperCase()}` : ""}
-            </p>
-            <p className="mt-1 text-lg font-bold sm:text-xl">{statusText}</p>
-            {activeAppointment && isActiveTicket && (
-              <p className="mt-1 text-xs text-teal-200/85">
-                Scheduled: {activeAppointment.date} at {activeAppointment.time}
-              </p>
-            )}
-          </div>
-          <span
-            className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${
-              hasTicket ? "bg-teal-400 text-[#062b26]" : "bg-white/15 text-white"
-            }`}
-          >
-            {badgeLabel}
-          </span>
+      {tickets.length > 0 ? (
+        <div className="mt-6 space-y-5">
+          {tickets.map((ticket) => (
+            <QueueTicketCard
+              key={ticket.queueEntryId}
+              ticket={ticket}
+              appointment={findAppointment(ticket)}
+              nowMs={nowMs}
+              avgMinutes={avgMinutesPerPatient}
+              confirmingId={confirmingId}
+              setConfirmingId={setConfirmingId}
+              cancellingId={cancellingId}
+              onConfirmCancel={handleConfirmCancel}
+            />
+          ))}
         </div>
-
-        {hasTicket ? (
-          <>
-            <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-              <div className="rounded-xl bg-white p-4 text-[#062b26]">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Your Number
-                </p>
-                <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">
-                  {patientQueueCode || `Q-${String(patientQueueNumber).padStart(3, "0")}`}
-                </p>
-              </div>
-
-              <div className="rounded-xl bg-[#0f766e] p-4 text-white">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-teal-100/85">
-                  Now Serving
-                </p>
-                <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">
-                  Q-{String(nowServingNumber).padStart(3, "0")}
-                </p>
-              </div>
-
-              <div className="rounded-xl bg-[#113e38] p-4 text-white">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-teal-100/80">
-                  People Ahead
-                </p>
-                <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">
-                  {patientQueueStatus === "Completed" || patientQueueStatus === "Skipped"
-                    ? 0
-                    : peopleAhead}
-                </p>
-              </div>
-
-              <div className="rounded-xl bg-[#fde68a] p-4 text-[#062b26]">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#5b4b12]">
-                  Est. Wait
-                </p>
-                <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">
-                  {patientQueueStatus === "Completed" || patientQueueStatus === "Skipped"
-                    ? "0 min"
-                    : `${estWaitMin} min`}
-                </p>
-              </div>
+      ) : (
+        <section className="mt-6 rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-5 text-white shadow-xl shadow-teal-950/15 sm:p-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold tracking-[.12em] text-teal-200/80">CLINIC QUEUE</p>
+              <p className="mt-1 text-lg font-bold sm:text-xl">No active queue ticket yet</p>
             </div>
-
-            <div className="mt-6">
-              <div className="mb-2 flex items-center justify-between text-xs font-medium text-teal-100 sm:text-sm">
-                <span>Queue Progress Toward Your Turn</span>
-                <strong className="text-white">{progressPct}%</strong>
-              </div>
-              <div className="h-3 w-full overflow-hidden rounded-full bg-white/15">
-                <div
-                  className="h-full rounded-full bg-teal-300 transition-all duration-300"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Active Ticket Cancellation Bar */}
-            {isActiveTicket && activeAppointment && (
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-4">
-                {activeCancelState.canCancel ? (
-                  confirmingId === `hero-${activeAppointment.id}` ? (
-                    <>
-                      <p className="text-xs font-medium text-amber-200">
-                        Cancel {activeAppointment.serviceName} ({activeAppointment.date} at{" "}
-                        {activeAppointment.time})?
-                      </p>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmingId(null)}
-                          className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
-                        >
-                          Keep appointment
-                        </button>
-                        <button
-                          type="button"
-                          disabled={cancellingId === activeAppointment.id}
-                          onClick={() => handleConfirmCancel(activeAppointment)}
-                          className="rounded-lg bg-rose-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-rose-600 disabled:opacity-60"
-                        >
-                          {cancellingId === activeAppointment.id
-                            ? "Cancelling…"
-                            : "Yes, cancel"}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-xs text-teal-100/80">
-                        Need to reschedule? You can cancel up to 20 minutes before your appointment.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingId(`hero-${activeAppointment.id}`)}
-                        className="rounded-xl border border-rose-300/45 bg-rose-500/20 px-3.5 py-2 text-xs font-bold text-rose-100 transition hover:bg-rose-500/35"
-                      >
-                        Cancel appointment
-                      </button>
-                    </>
-                  )
-                ) : (
-                  <p className="text-xs font-medium text-amber-200/95">
-                    Cancellation locked: {activeCancelState.reason}
-                  </p>
-                )}
-              </div>
-            )}
-          </>
-        ) : (
+            <span className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white">
+              Not in Queue
+            </span>
+          </div>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
             <p className="text-sm text-teal-100/90">
-              Clinic is currently serving{" "}
-              <strong className="text-white">
-                Q-{String(nowServingNumber).padStart(3, "0")}
-              </strong>
-              . Book an appointment to receive your live queue number.
+              Each doctor has their own queue. Book an appointment to receive your live queue number
+              for that doctor.
             </p>
             <Link
               to="/patient/book"
@@ -377,25 +354,23 @@ export default function MyQueuePage() {
               Book an appointment →
             </Link>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
-      {/* Approaching / Next Turn Alert */}
       {showQueueAlert && (
         <div className="mt-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
           <p className="text-sm font-bold">
             {approachingAlert?.title ||
-              (peopleAhead === 0 ? "It's your turn now" : "Your turn is approaching")}
+              (soonTicket?.peopleAhead === 0 ? "You are next in line" : "Your turn is approaching")}
           </p>
           <p className="mt-1 text-sm text-amber-900">
             {approachingAlert
               ? approachingAlert.message
-              : `Now serving Q-${String(nowServingNumber).padStart(3, "0")}. ${peopleAhead} patient(s) ahead of ${patientQueueCode || `Q-${String(patientQueueNumber).padStart(3, "0")}`}.`}
+              : `${soonTicket.doctorName}: now serving ${soonTicket.nowServingCode || "—"}. ${soonTicket.peopleAhead} patient(s) ahead of ${soonTicket.code}.`}
           </p>
         </div>
       )}
 
-      {/* Past & Recorded Appointments */}
       <section className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -435,10 +410,9 @@ export default function MyQueuePage() {
                   ? "border-rose-200/80 border-l-rose-400 bg-gradient-to-r from-rose-50/40 to-white"
                   : "border-teal-200/80 border-l-teal-600 bg-gradient-to-r from-teal-50/45 to-white";
 
-            const isCurrentServingApt =
-              patientQueueStatus === "Serving" &&
-              (apt.appointmentId === patientAppointmentId ||
-                apt.queueNumber === patientQueueCode);
+            const isCurrentServingApt = tickets.some(
+              (tk) => tk.status === "Serving" && tk.appointmentId === apt.appointmentId,
+            );
             const cancelState = getCancellationState(
               apt,
               nowMs,

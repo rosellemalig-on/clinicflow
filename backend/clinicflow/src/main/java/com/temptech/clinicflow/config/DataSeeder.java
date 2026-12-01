@@ -85,7 +85,6 @@ public class DataSeeder implements CommandLineRunner {
     public void run(String... args) {
         boolean isFreshDatabase = userRepository.count() == 0;
 
-        // Always ensure realistic staff accounts exist even on an already-seeded database
         Staff primaryStaff = ensureStaffAccount(
                 "ClinicFlow Demo Staff",
                 "staff@clinicflow.test",
@@ -117,7 +116,6 @@ public class DataSeeder implements CommandLineRunner {
 
         Staff staff = primaryStaff;
 
-        // 2. Seed primary Patient account
         Patient kaina = createPatient(
                 "Kaina Padilla",
                 "patient@clinicflow.test",
@@ -132,23 +130,19 @@ public class DataSeeder implements CommandLineRunner {
                 "Annual checkup patient; mild seasonal allergies."
         );
 
-        // Additional sample patients for a realistic live queue
         Patient liam = createPatient("Liam Cruz", "liam.cruz@example.com", "+63 917 555 0101", "PatientDemo!2026", LocalDate.of(1995, 2, 10), "Male", "A+", "Cebu City", "None", "", "");
         Patient sofia = createPatient("Sofia Tan", "sofia.tan@example.com", "+63 917 555 0102", "PatientDemo!2026", LocalDate.of(1999, 7, 22), "Female", "B+", "Mandaue City", "None", "", "");
         Patient noah = createPatient("Noah Mendoza", "noah.mendoza@example.com", "+63 917 555 0103", "PatientDemo!2026", LocalDate.of(1992, 11, 5), "Male", "O+", "Cebu City", "None", "", "");
 
-        // 3. Seed Services
         ClinicService general = createService("General Consultation", 20, new BigDecimal("500.00"));
         ClinicService lab = createService("Basic Laboratory Screening", 30, new BigDecimal("1200.00"));
         ClinicService dental = createService("Dental Checkup & Cleaning", 40, new BigDecimal("950.00"));
         createService("Follow-up Visit", 15, new BigDecimal("350.00"));
 
-        // 4. Seed Doctors
         Doctor drSantos = createDoctor("Dr. Maria Santos, MD", "Internal Medicine", "General Medicine", "Mon–Fri, 8:00 AM – 4:00 PM");
         Doctor drReyes = createDoctor("Dr. Jose Reyes, DMD", "General Dentistry", "Dental", "Tue–Sat, 9:00 AM – 5:00 PM");
         Doctor drLim = createDoctor("Dr. Clara Lim, MD", "Family & Diagnostic Medicine", "Diagnostics", "Mon–Sat, 8:00 AM – 3:00 PM");
 
-        // 5. Seed Time Slots for 2026-11-26 and 2026-11-27
         LocalDate day1 = LocalDate.of(2026, 11, 26);
         LocalDate day2 = LocalDate.of(2026, 11, 27);
 
@@ -163,7 +157,6 @@ public class DataSeeder implements CommandLineRunner {
         createSlot(drReyes, dental, day2, LocalTime.of(13, 30), 2, 0);
         createSlot(drSantos, general, day2, LocalTime.of(15, 30), 2, 0);
 
-        // 6. Seed Sample Appointments & Payments
         Appointment aptLiam = createAppointment(liam, s1, staff, "Confirmed");
         Appointment aptSofia = createAppointment(sofia, createSlot(drLim, lab, day1, LocalTime.of(9, 30), 2, 1), staff, "Confirmed");
         Appointment aptNoah = createAppointment(noah, s1, staff, "Confirmed");
@@ -182,7 +175,6 @@ public class DataSeeder implements CommandLineRunner {
         createPayment(aptSofia, lab.getFee(), "Maya", "Paid", "MY-20261126-0102");
         createPayment(aptNoah, general.getFee(), "Cash at Clinic", "Pending", null);
 
-        // 7. Seed Daily Queue & Queue Entries
         Queue queue = new Queue();
         queue.setStaff(staff);
         queue.setQueueDate(day1);
@@ -190,11 +182,10 @@ public class DataSeeder implements CommandLineRunner {
         queue = queueRepository.save(queue);
 
         createQueueEntry(queue, aptLiam, "Q-001", "Serving", 0);
-        createQueueEntry(queue, aptSofia, "Q-002", "Waiting", 5);
-        createQueueEntry(queue, aptNoah, "Q-003", "Waiting", 10);
-        QueueEntry kainaEntry = createQueueEntry(queue, aptKaina, "Q-004", "Waiting", 15);
+        createQueueEntry(queue, aptSofia, "Q-001", "Waiting", 0);
+        createQueueEntry(queue, aptNoah, "Q-002", "Waiting", 5);
+        QueueEntry kainaEntry = createQueueEntry(queue, aptKaina, "Q-003", "Waiting", 10);
 
-        // 8. Seed Visit History for completed visits
         VisitHistory vh = new VisitHistory();
         vh.setPatient(kaina);
         vh.setQueueEntry(kainaEntry);
@@ -202,11 +193,10 @@ public class DataSeeder implements CommandLineRunner {
         vh.setOutcome("Completed - Basic Laboratory Screening");
         visitHistoryRepository.save(vh);
 
-        // 9. Seed Notifications for Kaina
         createNotification(kaina, aptKaina, "approaching", "Your turn is approaching",
-                "Now serving Q-001. Your number Q-004 is only 3 patients away (~15 min wait).", false);
+                "Now serving Q-001. Your number Q-003 is only 2 patients away (~10 min wait).", false);
         createNotification(kaina, aptKaina, "next", "Next-in-line alert preview",
-                "When Now Serving reaches Q-003, you will be marked Next in Line.", false);
+                "When Now Serving reaches Q-002, you will be marked Next in Line.", false);
         createNotification(kaina, aptKaina, "update", "Appointment & payment confirmed",
                 "General Consultation with Dr. Maria Santos, MD on 2026-11-26 at 10:00 AM is confirmed.", true);
     }

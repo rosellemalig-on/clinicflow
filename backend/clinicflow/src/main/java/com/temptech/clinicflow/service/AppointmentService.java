@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,11 +32,6 @@ import com.temptech.clinicflow.repository.QueueEntryRepository;
 import com.temptech.clinicflow.repository.QueueRepository;
 import com.temptech.clinicflow.repository.StaffRepository;
 import com.temptech.clinicflow.repository.TimeSlotRepository;
-
-// ============================================================
-// OWNER   : Malig-on
-// FEATURE : Book Appointment & Time Slots
-// ============================================================
 
 @Service
 public class AppointmentService {
@@ -131,6 +127,16 @@ public class AppointmentService {
             );
         }
 
+        if (slot.getSlotDate() != null && slot.getStartTime() != null
+                && appointmentRepository.existsActiveForPatientAtTime(
+                        patient.getPatientId(), slot.getSlotDate(), slot.getStartTime())) {
+            throw new IllegalArgumentException(
+                    "You already have an appointment on " + slot.getSlotDate() + " at "
+                            + slot.getStartTime().format(TIME_FMT)
+                            + ". You cannot book the same schedule time twice. Please choose a different time slot."
+            );
+        }
+
         if (slot.getBookedCount() >= slot.getCapacity()) {
             throw new SlotFullException("This time slot is already full. Please choose another available slot.");
         }
@@ -178,7 +184,17 @@ public class AppointmentService {
             return queueRepository.save(q);
         });
 
-        int nextNumber = queueEntryRepository.findAllByOrderByQueueEntryIdAsc().size() + 1;
+        Integer queueDoctorId = selectedDoctor != null ? selectedDoctor.getDoctorId() : null;
+        List<QueueEntry> doctorEntries = queueEntryRepository.findAllByOrderByQueueEntryIdAsc().stream()
+                .filter(e -> Objects.equals(QueueSupport.doctorIdOf(e), queueDoctorId))
+                .toList();
+        int nextNumber = doctorEntries.stream()
+                .mapToInt(e -> QueueSupport.parseQueueNum(e.getQueueNumber()))
+                .max()
+                .orElse(0) + 1;
+        long aheadInDoctorQueue = doctorEntries.stream()
+                .filter(e -> "Serving".equalsIgnoreCase(e.getStatus()) || "Waiting".equalsIgnoreCase(e.getStatus()))
+                .count();
         String queueCode = String.format("Q-%03d", nextNumber);
 
         QueueEntry entry = new QueueEntry();
@@ -186,7 +202,7 @@ public class AppointmentService {
         entry.setAppointment(apt);
         entry.setQueueNumber(queueCode);
         entry.setStatus("Waiting");
-        entry.setEstimatedWait(Math.max(0, nextNumber - queue.getNowServing()) * 5);
+        entry.setEstimatedWait((int) aheadInDoctorQueue * 5);
         entry.setCheckedInAt(LocalDateTime.now());
         queueEntryRepository.save(entry);
 
@@ -197,7 +213,9 @@ public class AppointmentService {
                 "update",
                 "New appointment booked",
                 service.getServiceName() + " on " + slot.getSlotDate() + " at " + formattedTime
-                        + " (Queue " + queueCode + "). Payment is pending."
+                        + " (Queue " + queueCode
+                        + (selectedDoctor != null ? " with " + selectedDoctor.getDoctorName() : "")
+                        + "). Payment is pending."
         );
 
         return toAppointmentDto(apt);
