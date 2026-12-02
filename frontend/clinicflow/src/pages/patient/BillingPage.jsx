@@ -20,7 +20,12 @@ export default function BillingPage() {
     .reduce((sum, a) => sum + Number(a.fee || 0), 0);
 
   const totalPending = state.appointments
-    .filter((a) => a.paymentStatus !== "Paid" && a.paymentStatus !== "For Verification")
+    .filter(
+      (a) =>
+        a.status !== "Cancelled" &&
+        a.paymentStatus !== "Paid" &&
+        a.paymentStatus !== "For Verification",
+    )
     .reduce((sum, a) => sum + Number(a.fee || 0), 0);
 
   const handleSubmitPayment = async (apt, chosenMethod) => {
@@ -112,6 +117,7 @@ export default function BillingPage() {
 
       <div className="mt-6 space-y-3.5">
         {state.appointments.map((apt) => {
+          const isCancelled = apt.status === "Cancelled";
           const isPaid = apt.paymentStatus === "Paid";
           const isVerifying = apt.paymentStatus === "For Verification";
           const chosen =
@@ -120,13 +126,16 @@ export default function BillingPage() {
               ? apt.paymentMethod
               : "GCash");
           const isCash = chosen === "Cash at Clinic";
-          const isWaitingForStaffCash = !isPaid && !isVerifying && apt.paymentMethod === "Cash at Clinic";
+          const isWaitingForStaffCash =
+            !isCancelled && !isPaid && !isVerifying && apt.paymentMethod === "Cash at Clinic";
 
-          const cardTheme = isPaid
-            ? "border-emerald-200/80 border-l-emerald-500 bg-gradient-to-r from-emerald-50/45 to-white"
-            : isVerifying
-              ? "border-sky-200/80 border-l-sky-500 bg-gradient-to-r from-sky-50/50 to-white"
-              : "border-amber-200/80 border-l-amber-500 bg-gradient-to-r from-amber-50/40 to-white";
+          const cardTheme = isCancelled
+            ? "border-rose-200/80 border-l-rose-400 bg-gradient-to-r from-rose-50/40 to-white"
+            : isPaid
+              ? "border-emerald-200/80 border-l-emerald-500 bg-gradient-to-r from-emerald-50/45 to-white"
+              : isVerifying
+                ? "border-sky-200/80 border-l-sky-500 bg-gradient-to-r from-sky-50/50 to-white"
+                : "border-amber-200/80 border-l-amber-500 bg-gradient-to-r from-amber-50/40 to-white";
 
           return (
             <div
@@ -150,14 +159,16 @@ export default function BillingPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-bold ${
-                      isPaid
-                        ? "bg-emerald-100 text-emerald-900"
-                        : isVerifying
-                          ? "bg-sky-100 text-sky-900"
-                          : "bg-amber-100 text-amber-900"
+                      isCancelled
+                        ? "bg-rose-100 text-rose-800"
+                        : isPaid
+                          ? "bg-emerald-100 text-emerald-900"
+                          : isVerifying
+                            ? "bg-sky-100 text-sky-900"
+                            : "bg-amber-100 text-amber-900"
                     }`}
                   >
-                    {apt.paymentStatus}
+                    {isCancelled ? "Cancelled" : apt.paymentStatus}
                   </span>
                   {(isPaid || isVerifying) && (
                     <span className="rounded-full border border-slate-200/80 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">
@@ -176,7 +187,7 @@ export default function BillingPage() {
                 </div>
               </div>
 
-              {!isPaid && (
+              {!isPaid && !isCancelled && (
                 <div className="mt-4 border-t border-slate-200/70 pt-4">
                   {isVerifying && (
                     <div className="mb-3 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-medium text-sky-900">

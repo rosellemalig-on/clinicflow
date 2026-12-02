@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.temptech.clinicflow.service.QueueService;
+import com.temptech.clinicflow.service.RequestSupport;
 
 @RestController
 @RequestMapping("/api/queue")
@@ -33,16 +34,11 @@ public class QueueController {
             throw new IllegalArgumentException("Queue action is required.");
         }
         String action = String.valueOf(actionVal).trim();
-        Integer entryId = parseIntOrNull(body.containsKey("entryId") ? body.get("entryId") : body.get("queueEntryId"));
-        Integer patientId = parseIntOrNull(body.get("patientId"));
-        Integer doctorId = parseIntOrNull(body.get("doctorId"));
+        Integer entryId = RequestSupport.parseIntOrNull(
+                body.containsKey("entryId") ? body.get("entryId") : body.get("queueEntryId")
+        );
+        Integer patientId = RequestSupport.parseIntOrNull(body.get("patientId"));
+        Integer doctorId = RequestSupport.parseIntOrNull(body.get("doctorId"));
         return queueService.performAction(action, entryId, patientId, doctorId);
-    }
-
-    private Integer parseIntOrNull(Object raw) {
-        if (raw == null) return null;
-        if (raw instanceof Number n) return n.intValue();
-        String digits = String.valueOf(raw).replaceAll("[^0-9]", "");
-        return digits.isEmpty() ? null : Integer.parseInt(digits);
     }
 }

@@ -49,7 +49,7 @@ export function RegisterPage({ role = "patient" }) {
           ? "Enter your clinic staff invite code to set up access to schedules, queues, and patient records."
           : "Register once, keep your information secure, and reuse it for every future appointment."}
       </p>
-      <AuthForm mode="register" role={role} />
+      <AuthForm key={role} mode="register" role={role} />
     </>
   );
 }

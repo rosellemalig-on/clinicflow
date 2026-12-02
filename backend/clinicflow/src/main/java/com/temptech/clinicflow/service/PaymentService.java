@@ -1,5 +1,6 @@
 package com.temptech.clinicflow.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -52,13 +53,24 @@ public class PaymentService {
         Appointment appointment = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() -> new NotFoundException("Appointment not found: " + appointmentId));
 
+        if ("Cancelled".equalsIgnoreCase(appointment.getStatus())) {
+            throw new IllegalArgumentException("Cannot submit or confirm payment for a cancelled appointment.");
+        }
+
         Payment payment = paymentRepository.findByAppointment_AppointmentId(appointmentId)
                 .orElseGet(() -> {
                     Payment p = new Payment();
                     p.setAppointment(appointment);
-                    p.setAmount(appointment.getResolvedService() != null ? appointment.getResolvedService().getFee() : null);
+                    BigDecimal fee = appointment.getResolvedService() != null && appointment.getResolvedService().getFee() != null
+                            ? appointment.getResolvedService().getFee()
+                            : BigDecimal.ZERO;
+                    p.setAmount(fee);
                     return p;
                 });
+
+        if ("Paid".equalsIgnoreCase(payment.getStatus())) {
+            throw new IllegalArgumentException("This appointment has already been paid.");
+        }
 
         boolean isStaff = "staff".equalsIgnoreCase(confirmedBy);
         String method = (paymentMethod == null || paymentMethod.isBlank())
@@ -66,6 +78,7 @@ public class PaymentService {
                 : paymentMethod.trim();
         boolean isCash = "Cash at Clinic".equalsIgnoreCase(method);
         String trimmedRef = referenceNumber != null ? referenceNumber.trim() : "";
+        String appointmentCode = RequestSupport.formatAppointmentCode(appointmentId);
 
         if (isStaff) {
             payment.setMethod(method);
@@ -85,7 +98,7 @@ public class PaymentService {
                     "update",
                     "Payment verified & confirmed",
                     "Clinic staff verified your " + method + " payment (Ref: " + payment.getReferenceNumber()
-                            + ") for appointment APT-" + (200 + appointmentId) + "."
+                            + ") for appointment " + appointmentCode + "."
             );
             return toDto(payment);
         }
@@ -102,8 +115,8 @@ public class PaymentService {
                     appointment,
                     "update",
                     "Cash payment selected",
-                    "Please settle your Cash at Clinic payment at the front desk for appointment APT-"
-                            + (200 + appointmentId) + "."
+                    "Please settle your Cash at Clinic payment at the front desk for appointment "
+                            + appointmentCode + "."
             );
             return toDto(payment);
         }
@@ -123,8 +136,8 @@ public class PaymentService {
                 appointment,
                 "update",
                 "Reference submitted for verification",
-                "Your " + method + " reference (" + trimmedRef + ") for appointment APT-"
-                        + (200 + appointmentId) + " is waiting for staff verification."
+                "Your " + method + " reference (" + trimmedRef + ") for appointment "
+                        + appointmentCode + " is waiting for staff verification."
         );
 
         return toDto(payment);

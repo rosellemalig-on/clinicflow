@@ -17,7 +17,7 @@ function getOrCreateAudioContext() {
   return sharedAudioCtx;
 }
 
-export function registerAudioUnlock() {
+function registerAudioUnlock() {
   if (typeof window === "undefined" || unlockRegistered) return;
   unlockRegistered = true;
 

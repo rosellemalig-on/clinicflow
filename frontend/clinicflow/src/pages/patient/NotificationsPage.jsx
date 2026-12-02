@@ -42,6 +42,8 @@ export default function NotificationsPage() {
   const { state, markNotificationRead, markAllNotificationsRead } = useClinicFlowStore();
   const [filter, setFilter] = useState("all");
   const [soundEnabled, setSoundEnabled] = useState(() => isNotificationSoundEnabled());
+  const [actionError, setActionError] = useState("");
+  const [busyId, setBusyId] = useState(null);
 
   useEffect(() => {
     const syncPref = (event) => {
@@ -66,6 +68,30 @@ export default function NotificationsPage() {
 
   const handleTestSound = () => {
     playNotificationSound("next", { force: true });
+  };
+
+  const handleMarkRead = async (id) => {
+    setActionError("");
+    setBusyId(id);
+    try {
+      await markNotificationRead(id);
+    } catch (err) {
+      setActionError(err.message || "Unable to mark notification as read.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setActionError("");
+    setBusyId("all");
+    try {
+      await markAllNotificationsRead();
+    } catch (err) {
+      setActionError(err.message || "Unable to mark all notifications as read.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const unreadCount = state.notifications.filter((n) => !n.read).length;
@@ -134,15 +160,21 @@ export default function NotificationsPage() {
             </button>
             <button
               type="button"
-              onClick={markAllNotificationsRead}
-              disabled={unreadCount === 0}
+              onClick={handleMarkAllRead}
+              disabled={unreadCount === 0 || busyId === "all"}
               className="rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              Mark all read
+              {busyId === "all" ? "Marking…" : "Mark all read"}
             </button>
           </div>
         </div>
       </section>
+
+      {actionError && (
+        <div className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+          {actionError}
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="mt-5 flex flex-wrap gap-2">
@@ -210,10 +242,11 @@ export default function NotificationsPage() {
               {!item.read && (
                 <button
                   type="button"
-                  onClick={() => markNotificationRead(item.id)}
-                  className="self-start whitespace-nowrap rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-800"
+                  disabled={busyId === item.id || busyId === "all"}
+                  onClick={() => handleMarkRead(item.id)}
+                  className="self-start whitespace-nowrap rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-800 disabled:opacity-60"
                 >
-                  Mark read
+                  {busyId === item.id ? "Saving…" : "Mark read"}
                 </button>
               )}
             </div>

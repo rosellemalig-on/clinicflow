@@ -22,6 +22,7 @@ import com.temptech.clinicflow.entity.Queue;
 import com.temptech.clinicflow.entity.QueueEntry;
 import com.temptech.clinicflow.entity.Staff;
 import com.temptech.clinicflow.entity.TimeSlot;
+import com.temptech.clinicflow.entity.VisitHistory;
 import com.temptech.clinicflow.exception.NotFoundException;
 import com.temptech.clinicflow.exception.SlotFullException;
 import com.temptech.clinicflow.repository.AppointmentRepository;
@@ -32,6 +33,7 @@ import com.temptech.clinicflow.repository.QueueEntryRepository;
 import com.temptech.clinicflow.repository.QueueRepository;
 import com.temptech.clinicflow.repository.StaffRepository;
 import com.temptech.clinicflow.repository.TimeSlotRepository;
+import com.temptech.clinicflow.repository.VisitHistoryRepository;
 
 @Service
 public class AppointmentService {
@@ -46,6 +48,7 @@ public class AppointmentService {
     private final QueueRepository queueRepository;
     private final QueueEntryRepository queueEntryRepository;
     private final StaffRepository staffRepository;
+    private final VisitHistoryRepository visitHistoryRepository;
     private final AuthService authService;
     private final NotificationService notificationService;
 
@@ -58,6 +61,7 @@ public class AppointmentService {
             QueueRepository queueRepository,
             QueueEntryRepository queueEntryRepository,
             StaffRepository staffRepository,
+            VisitHistoryRepository visitHistoryRepository,
             AuthService authService,
             NotificationService notificationService
     ) {
@@ -69,6 +73,7 @@ public class AppointmentService {
         this.queueRepository = queueRepository;
         this.queueEntryRepository = queueEntryRepository;
         this.staffRepository = staffRepository;
+        this.visitHistoryRepository = visitHistoryRepository;
         this.authService = authService;
         this.notificationService = notificationService;
     }
@@ -108,10 +113,17 @@ public class AppointmentService {
 
     @Transactional
     public Map<String, Object> bookAppointment(Map<String, Object> req) {
-        Integer patientId = toInt(req.get("patientId"));
-        Integer serviceId = toInt(req.get("serviceId"));
-        Integer doctorId = toInt(req.get("doctorId"));
-        Integer slotId = toInt(req.get("slotId"));
+        Integer patientId = RequestSupport.parseIntOrNull(req.get("patientId"));
+        Integer serviceId = RequestSupport.parseIntOrNull(req.get("serviceId"));
+        Integer doctorId = RequestSupport.parseIntOrNull(req.get("doctorId"));
+        Integer slotId = RequestSupport.parseIntOrNull(req.get("slotId"));
+
+        if (serviceId == null) {
+            throw new IllegalArgumentException("Please select an active service.");
+        }
+        if (slotId == null) {
+            throw new IllegalArgumentException("Please select a time slot.");
+        }
 
         Patient patient = authService.resolvePatient(patientId);
         ClinicService service = serviceRepository.findById(serviceId)
@@ -146,11 +158,17 @@ public class AppointmentService {
             selectedDoctor = doctorRepository.findById(doctorId)
                     .orElseThrow(() -> new NotFoundException("Doctor not found: " + doctorId));
         } else if (req.get("doctorName") != null) {
-            String docName = String.valueOf(req.get("doctorName"));
-            selectedDoctor = doctorRepository.findAll().stream()
-                    .filter(d -> d.getDoctorName().equalsIgnoreCase(docName))
-                    .findFirst()
-                    .orElse(selectedDoctor);
+            String docName = String.valueOf(req.get("doctorName")).trim();
+            if (!docName.isEmpty()) {
+                selectedDoctor = doctorRepository.findAll().stream()
+                        .filter(d -> d.getDoctorName().equalsIgnoreCase(docName))
+                        .findFirst()
+                        .orElse(selectedDoctor);
+            }
+        }
+
+        if (selectedDoctor != null && !selectedDoctor.isAvailable()) {
+            throw new IllegalArgumentException(selectedDoctor.getDoctorName() + " is currently unavailable for bookings.");
         }
 
         slot.setBookedCount(slot.getBookedCount() + 1);
@@ -230,17 +248,52 @@ public class AppointmentService {
 
     @Transactional
     public Map<String, Object> updateStatus(Integer appointmentId, String status) {
+        String normalized = normalizeStatus(status);
         Appointment apt = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() -> new NotFoundException("Appointment not found: " + appointmentId));
         boolean wasCancelled = "Cancelled".equalsIgnoreCase(apt.getStatus());
-        apt.setStatus(status);
+
+        if (wasCancelled && !"Cancelled".equalsIgnoreCase(normalized)) {
+            throw new IllegalArgumentException("Cancelled appointments cannot be changed to " + normalized + ".");
+        }
+
+        apt.setStatus(normalized);
         apt = appointmentRepository.save(apt);
 
-        if ("Cancelled".equalsIgnoreCase(status) && !wasCancelled) {
+        if ("Cancelled".equalsIgnoreCase(normalized) && !wasCancelled) {
             releaseSlotAndCancelQueue(apt);
+        } else if ("Completed".equalsIgnoreCase(normalized)) {
+            completeQueueAndRecordVisit(apt);
         }
 
         return toAppointmentDto(apt);
+    }
+
+    private String normalizeStatus(String status) {
+        if ("Confirmed".equalsIgnoreCase(status)) return "Confirmed";
+        if ("Completed".equalsIgnoreCase(status)) return "Completed";
+        if ("Cancelled".equalsIgnoreCase(status)) return "Cancelled";
+        throw new IllegalArgumentException("Invalid appointment status: " + status);
+    }
+
+    private void completeQueueAndRecordVisit(Appointment apt) {
+        queueEntryRepository.findByAppointment_AppointmentId(apt.getAppointmentId()).ifPresent(entry -> {
+            if (!"Completed".equalsIgnoreCase(entry.getStatus())) {
+                entry.setStatus("Completed");
+                queueEntryRepository.save(entry);
+            }
+            if (!visitHistoryRepository.existsByQueueEntry_QueueEntryId(entry.getQueueEntryId())) {
+                VisitHistory vh = new VisitHistory();
+                vh.setPatient(apt.getPatient());
+                vh.setQueueEntry(entry);
+                vh.setVisitDate(LocalDate.now());
+                String svcName = apt.getResolvedService() != null
+                        ? apt.getResolvedService().getServiceName()
+                        : "Clinic Visit";
+                vh.setOutcome("Completed - " + svcName);
+                visitHistoryRepository.save(vh);
+            }
+        });
     }
 
     @Transactional
@@ -335,7 +388,7 @@ public class AppointmentService {
         QueueEntry entry = queueEntryRepository.findByAppointment_AppointmentId(apt.getAppointmentId()).orElse(null);
 
         Map<String, Object> map = new LinkedHashMap<>();
-        map.put("id", "APT-" + (200 + apt.getAppointmentId()));
+        map.put("id", RequestSupport.formatAppointmentCode(apt.getAppointmentId()));
         map.put("appointmentId", apt.getAppointmentId());
         map.put("patientId", apt.getPatient().getPatientId());
         map.put("patientName", apt.getPatient().getUser().getName());
@@ -355,12 +408,5 @@ public class AppointmentService {
         map.put("paymentMethod", payment != null ? payment.getMethod() : "Unselected");
         map.put("paymentReference", payment != null && payment.getReferenceNumber() != null ? payment.getReferenceNumber() : "");
         return map;
-    }
-
-    private Integer toInt(Object val) {
-        if (val == null) return null;
-        if (val instanceof Number n) return n.intValue();
-        String s = String.valueOf(val).replaceAll("[^0-9]", "");
-        return s.isEmpty() ? null : Integer.parseInt(s);
     }
 }

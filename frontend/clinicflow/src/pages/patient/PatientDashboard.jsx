@@ -9,10 +9,15 @@ export default function PatientDashboard() {
   const fullName = state.patient.fullName || user?.name || "Patient";
   const firstName = fullName.trim().split(/\s+/)[0];
 
-  const upcomingAppointments = state.appointments.filter((a) => a.status === "Confirmed");
+  const upcomingAppointments = state.appointments
+    .filter((a) => a.status === "Confirmed")
+    .sort((a, b) =>
+      String(a.scheduledAt || a.date || "").localeCompare(String(b.scheduledAt || b.date || "")),
+    );
   const nextAppointment = upcomingAppointments[0] || null;
   const unreadNotifications = state.notifications.filter((n) => !n.read).length;
-  const latestAppointment = state.appointments[0] || null;
+  const latestAppointment =
+    state.appointments.find((a) => a.status !== "Cancelled") || state.appointments[0] || null;
   const activeQueueCode = nextAppointment?.queueNumber || null;
 
   const paymentCardSurface =

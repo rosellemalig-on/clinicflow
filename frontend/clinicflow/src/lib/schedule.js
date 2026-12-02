@@ -109,12 +109,22 @@ function formatCalendarDates(dates) {
     return `${monthName} ${shownDays}, ${parsed[0].year}${extra}`;
   }
 
+  const sameYear = parsed.every((p) => p.year === parsed[0].year);
+  if (sameYear) {
+    const shown = parsed
+      .slice(0, 4)
+      .map((p) => `${SHORT_MONTHS[p.month - 1]} ${p.day}`)
+      .join(", ");
+    const extra = parsed.length > 4 ? ` (+${parsed.length - 4} more)` : "";
+    return `${shown}, ${parsed[0].year}${extra}`;
+  }
+
   const shown = parsed
     .slice(0, 4)
-    .map((p) => `${SHORT_MONTHS[p.month - 1]} ${p.day}`)
+    .map((p) => `${SHORT_MONTHS[p.month - 1]} ${p.day}, ${p.year}`)
     .join(", ");
   const extra = parsed.length > 4 ? ` (+${parsed.length - 4} more)` : "";
-  return `${shown}, ${parsed[0].year}${extra}`;
+  return `${shown}${extra}`;
 }
 
 function formatWeekdays(days) {

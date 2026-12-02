@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.temptech.clinicflow.service.AppointmentService;
+import com.temptech.clinicflow.service.RequestSupport;
 
 @RestController
 @RequestMapping("/api/appointments")
@@ -50,13 +51,7 @@ public class AppointmentController {
             @PathVariable Integer id,
             @RequestBody(required = false) Map<String, Object> body
     ) {
-        Integer patientId = null;
-        if (body != null && body.get("patientId") != null) {
-            String digits = String.valueOf(body.get("patientId")).replaceAll("[^0-9]", "");
-            if (!digits.isEmpty()) {
-                patientId = Integer.valueOf(digits);//patientId = Integer.parseInt(digits);
-            }
-        }
+        Integer patientId = body != null ? RequestSupport.parseIntOrNull(body.get("patientId")) : null;
         return appointmentService.cancelByPatient(id, patientId);
     }
 }

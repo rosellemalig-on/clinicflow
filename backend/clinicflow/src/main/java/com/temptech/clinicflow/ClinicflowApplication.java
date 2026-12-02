@@ -1,4 +1,3 @@
-
 package com.temptech.clinicflow;
 
 import org.springframework.boot.SpringApplication;

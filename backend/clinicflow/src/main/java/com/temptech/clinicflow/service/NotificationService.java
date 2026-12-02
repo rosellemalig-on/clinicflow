@@ -85,7 +85,8 @@ public class NotificationService {
     private String formatRelativeTime(LocalDateTime sentAt) {
         if (sentAt == null) return "Just now";
         long mins = Duration.between(sentAt, LocalDateTime.now()).toMinutes();
-        if (mins <= 1) return "Just now";
+        if (mins < 1) return "Just now";
+        if (mins == 1) return "1 min ago";
         if (mins < 60) return mins + " mins ago";
         long hours = mins / 60;
         if (hours < 24) return hours + (hours == 1 ? " hour ago" : " hours ago");

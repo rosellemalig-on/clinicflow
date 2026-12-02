@@ -2,8 +2,10 @@ package com.temptech.clinicflow.controller;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -63,17 +65,21 @@ public class DoctorServiceController {
         Doctor doctor = doctorRepository.findById(doctorId)
                 .orElseThrow(() -> new NotFoundException("Doctor not found: " + doctorId));
 
-        // 1. delete the old links of this doctor
-        for (DoctorClinicService link : linkRepository.findAll()) {
-            if (link.getDoctor().getDoctorId().equals(doctorId)) {
-                linkRepository.delete(link);
-            }
-        }
+        // 1. Delete existing links for this doctor
+        linkRepository.deleteByDoctor_DoctorId(doctorId);
         linkRepository.flush();
 
-        // 2. save the new links
-        List<Integer> serviceIds = body.getOrDefault("serviceIds", List.of());
-        for (Integer serviceId : serviceIds) {
+        // 2. Save deduplicated links
+        List<Integer> rawIds = body != null ? body.get("serviceIds") : null;
+        Set<Integer> uniqueIds = new LinkedHashSet<>();
+        if (rawIds != null) {
+            for (Integer id : rawIds) {
+                if (id != null) {
+                    uniqueIds.add(id);
+                }
+            }
+        }
+        for (Integer serviceId : uniqueIds) {
             ClinicService service = serviceRepository.findById(serviceId)
                     .orElseThrow(() -> new NotFoundException("Service not found: " + serviceId));
             DoctorClinicService link = new DoctorClinicService();

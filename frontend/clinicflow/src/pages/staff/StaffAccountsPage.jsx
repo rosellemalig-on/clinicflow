@@ -17,6 +17,7 @@ export default function StaffAccountsPage() {
   const { state, addStaffAccount, toggleStaffAccountStatus } = useClinicFlowStore();
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
+  const [togglingId, setTogglingId] = useState(null);
   const [statusMessage, setStatusMessage] = useState(null);
 
   const activeStaffCount = state.staffAccounts.filter((a) => a.active).length;
@@ -43,21 +44,22 @@ export default function StaffAccountsPage() {
     }
   };
 
-  const handleToggle = async (account, isSelf = false) => {
+  const handleToggle = async (account) => {
     setStatusMessage(null);
+    setTogglingId(account.staffId);
     try {
       await toggleStaffAccountStatus(account.staffId, !account.active);
       setStatusMessage({
         type: "success",
-        text: isSelf && account.active
-          ? "Your staff account has been deactivated. You can reactivate it here before signing out."
-          : `${account.name} has been ${account.active ? "deactivated" : "reactivated"}.`,
+        text: `${account.name} has been ${account.active ? "deactivated" : "reactivated"}.`,
       });
     } catch (err) {
       setStatusMessage({
         type: "error",
         text: err.message || "Unable to update staff account status.",
       });
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -242,14 +244,20 @@ export default function StaffAccountsPage() {
                   <td className="text-center">
                     <button
                       type="button"
-                      onClick={() => handleToggle(account, isSelf)}
-                      className={`inline-flex min-w-[96px] items-center justify-center rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                      disabled={togglingId === account.staffId || (isSelf && account.active)}
+                      title={isSelf && account.active ? "You cannot deactivate your own account" : undefined}
+                      onClick={() => handleToggle(account)}
+                      className={`inline-flex min-w-[96px] items-center justify-center rounded-lg border px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                         account.active
                           ? "border-rose-200 bg-rose-50 text-rose-700 hover:border-rose-400 hover:bg-rose-100"
                           : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:border-emerald-400 hover:bg-emerald-100"
                       }`}
                     >
-                      {account.active ? "Deactivate" : "Reactivate"}
+                      {togglingId === account.staffId
+                        ? "Updating…"
+                        : account.active
+                          ? "Deactivate"
+                          : "Reactivate"}
                     </button>
                   </td>
                 </tr>

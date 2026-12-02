@@ -1,18 +1,17 @@
 package com.temptech.clinicflow.exception;
 
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-
-// ============================================================
-// OWNER   : TEAM (shared)
-// FEATURE : Shared (add your handler inside your own #region)
-// ============================================================
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -33,6 +32,26 @@ public class GlobalExceptionHandler {
                 HttpStatus.CONFLICT,
                 "This time slot was just updated by another request. Please refresh and try again."
         );
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleDataIntegrityViolation() {
+        return buildResponse(HttpStatus.CONFLICT, "This record conflicts with existing data.");
+    }
+
+    @ExceptionHandler(DateTimeParseException.class)
+    public ResponseEntity<Map<String, Object>> handleDateTimeParse() {
+        return buildResponse(HttpStatus.BAD_REQUEST, "Invalid date format. Expected YYYY-MM-DD.");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return buildResponse(HttpStatus.BAD_REQUEST, "Invalid value for parameter '" + ex.getName() + "'.");
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleUnreadableBody() {
+        return buildResponse(HttpStatus.BAD_REQUEST, "Malformed request body.");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

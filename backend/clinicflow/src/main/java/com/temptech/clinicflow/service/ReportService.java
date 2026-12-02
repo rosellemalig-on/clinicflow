@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.temptech.clinicflow.entity.Appointment;
 import com.temptech.clinicflow.entity.QueueEntry;
@@ -41,8 +42,11 @@ public class ReportService {
         this.staffRepository = staffRepository;
     }
 
+    @Transactional
     public Map<String, Object> getSummary(Integer staffId) {
-        List<Appointment> appointments = appointmentRepository.findAll();
+        List<Appointment> activeAppointments = appointmentRepository.findAll().stream()
+                .filter(apt -> !"Cancelled".equalsIgnoreCase(apt.getStatus()))
+                .toList();
 
         Map<DayOfWeek, String> labels = new LinkedHashMap<>();
         labels.put(DayOfWeek.MONDAY, "Mon");
@@ -51,12 +55,13 @@ public class ReportService {
         labels.put(DayOfWeek.THURSDAY, "Thu");
         labels.put(DayOfWeek.FRIDAY, "Fri");
         labels.put(DayOfWeek.SATURDAY, "Sat");
+        labels.put(DayOfWeek.SUNDAY, "Sun");
 
         Map<String, Integer> dayCounts = new LinkedHashMap<>();
         labels.values().forEach(day -> dayCounts.put(day, 0));
 
         Map<String, Integer> serviceCounts = new LinkedHashMap<>();
-        for (Appointment apt : appointments) {
+        for (Appointment apt : activeAppointments) {
             if (apt.getSlot() != null && apt.getSlot().getSlotDate() != null) {
                 String label = labels.get(apt.getSlot().getSlotDate().getDayOfWeek());
                 if (label != null) {
@@ -80,13 +85,13 @@ public class ReportService {
         String topService = serviceCounts.entrySet().stream()
                 .max(Map.Entry.comparingByValue())
                 .map(Map.Entry::getKey)
-                .orElse("General Consultation");
+                .orElse("No bookings yet");
 
-        // save today's summary into the reports table (one row per day)
-        saveTodayReport(appointments.size(), topService, staffId);
+        // Save today's summary into the reports table (one row per day)
+        saveTodayReport(activeAppointments.size(), topService, staffId);
 
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("totalAppointments", appointments.size());
+        result.put("totalAppointments", activeAppointments.size());
         result.put("mostRequestedService", topService);
         result.put("dailyStats", dailyStats);
         return result;
@@ -101,8 +106,7 @@ public class ReportService {
         }
 
         LocalDate today = LocalDate.now();
-        // use today's row if it already exists, so there is only one row per day
-        Report report = reportRepository.findByReportDate(today).orElse(new Report());
+        Report report = reportRepository.findFirstByReportDateOrderByReportIdDesc(today).orElseGet(Report::new);
         report.setReportDate(today);
         report.setTotalPatients(totalPatients);
         report.setSkippedCount(skipped);

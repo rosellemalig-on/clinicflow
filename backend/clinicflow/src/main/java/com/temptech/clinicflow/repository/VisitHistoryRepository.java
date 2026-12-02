@@ -9,4 +9,5 @@ import com.temptech.clinicflow.entity.VisitHistory;
 public interface VisitHistoryRepository extends JpaRepository<VisitHistory, Integer> {
     List<VisitHistory> findByPatient_PatientIdOrderByVisitHistoryIdDesc(Integer patientId);
     List<VisitHistory> findAllByOrderByVisitHistoryIdDesc();
+    boolean existsByQueueEntry_QueueEntryId(Integer queueEntryId);
 }

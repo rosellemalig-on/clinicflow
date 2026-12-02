@@ -101,8 +101,8 @@ export function AuthForm({ mode = "login", role = "patient" }) {
           className={AUTH_INPUT_CLASS}
           name="password"
           type="password"
-          minLength="8"
-          placeholder="At least 8 characters"
+          minLength={registerMode ? 8 : undefined}
+          placeholder={registerMode ? "At least 8 characters" : "Enter your password"}
           required
         />
       </label>
@@ -113,7 +113,7 @@ export function AuthForm({ mode = "login", role = "patient" }) {
             className={AUTH_INPUT_CLASS}
             name="confirmPassword"
             type="password"
-            minLength="8"
+            minLength={8}
             placeholder="Re-enter your password"
             required
           />
@@ -125,6 +125,7 @@ export function AuthForm({ mode = "login", role = "patient" }) {
         </p>
       )}
       <button
+        type="submit"
         className="mt-2 inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#052622] to-teal-800 px-5 py-3 text-sm font-bold text-white shadow-md shadow-teal-950/15 transition hover:from-[#073630] hover:to-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         disabled={pending}
       >

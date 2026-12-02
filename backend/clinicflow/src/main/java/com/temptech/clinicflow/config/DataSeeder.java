@@ -114,8 +114,6 @@ public class DataSeeder implements CommandLineRunner {
             return;
         }
 
-        Staff staff = primaryStaff;
-
         Patient kaina = createPatient(
                 "Kaina Padilla",
                 "patient@clinicflow.test",
@@ -157,16 +155,16 @@ public class DataSeeder implements CommandLineRunner {
         createSlot(drReyes, dental, day2, LocalTime.of(13, 30), 2, 0);
         createSlot(drSantos, general, day2, LocalTime.of(15, 30), 2, 0);
 
-        Appointment aptLiam = createAppointment(liam, s1, staff, "Confirmed");
-        Appointment aptSofia = createAppointment(sofia, createSlot(drLim, lab, day1, LocalTime.of(9, 30), 2, 1), staff, "Confirmed");
-        Appointment aptNoah = createAppointment(noah, s1, staff, "Confirmed");
-        Appointment aptKaina = createAppointment(kaina, s2, staff, "Confirmed");
+        Appointment aptLiam = createAppointment(liam, s1, primaryStaff, "Confirmed");
+        Appointment aptSofia = createAppointment(sofia, createSlot(drLim, lab, day1, LocalTime.of(9, 30), 2, 1), primaryStaff, "Confirmed");
+        Appointment aptNoah = createAppointment(noah, s1, primaryStaff, "Confirmed");
+        Appointment aptKaina = createAppointment(kaina, s2, primaryStaff, "Confirmed");
 
         TimeSlot pastSlot1 = createSlot(drLim, lab, LocalDate.of(2026, 11, 12), LocalTime.of(9, 0), 2, 1);
-        Appointment pastKaina1 = createAppointment(kaina, pastSlot1, staff, "Completed");
+        Appointment pastKaina1 = createAppointment(kaina, pastSlot1, primaryStaff, "Completed");
 
         TimeSlot pastSlot2 = createSlot(drReyes, dental, LocalDate.of(2026, 10, 28), LocalTime.of(14, 0), 2, 1);
-        Appointment pastKaina2 = createAppointment(kaina, pastSlot2, staff, "Completed");
+        Appointment pastKaina2 = createAppointment(kaina, pastSlot2, primaryStaff, "Completed");
 
         createPayment(aptKaina, general.getFee(), "GCash", "Paid", "GC-20261126-0142");
         createPayment(pastKaina1, lab.getFee(), "Cash at Clinic", "Paid", "CASH-20261112-001");
@@ -176,7 +174,7 @@ public class DataSeeder implements CommandLineRunner {
         createPayment(aptNoah, general.getFee(), "Cash at Clinic", "Pending", null);
 
         Queue queue = new Queue();
-        queue.setStaff(staff);
+        queue.setStaff(primaryStaff);
         queue.setQueueDate(day1);
         queue.setNowServing(1);
         queue = queueRepository.save(queue);

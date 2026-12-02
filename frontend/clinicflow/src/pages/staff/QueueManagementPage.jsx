@@ -36,6 +36,8 @@ const ENTRY_STYLES = {
 export default function QueueManagementPage() {
   const { state, queueAction } = useClinicFlowStore();
   const [selectedDoctorId, setSelectedDoctorId] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   const doctorQueues = state.queue.doctorQueues || [];
   const activeQueue =
@@ -47,6 +49,18 @@ export default function QueueManagementPage() {
   const waitingCount = entries.filter((e) => e.status === "Waiting").length;
   const onHoldCount = entries.filter((e) => e.status === "On Hold").length;
   const completedCount = entries.filter((e) => e.status === "Completed").length;
+
+  const runQueueAction = async (action, entryId = null) => {
+    setActionError("");
+    setBusy(true);
+    try {
+      await queueAction(action, entryId, doctorId);
+    } catch (err) {
+      setActionError(err.message || "Unable to update queue.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -123,25 +137,25 @@ export default function QueueManagementPage() {
             <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
-                disabled={doctorId == null}
-                onClick={() => queueAction("CALL_NEXT", null, doctorId)}
-                className="rounded-xl bg-teal-400 px-5 py-2.5 text-xs font-extrabold tracking-wide text-[#052622] shadow-sm transition hover:bg-teal-300 disabled:opacity-50 sm:text-sm"
+                disabled={doctorId == null || busy}
+                onClick={() => runQueueAction("CALL_NEXT")}
+                className="rounded-xl bg-teal-400 px-5 py-2.5 text-xs font-extrabold tracking-wide text-[#052622] shadow-sm transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
               >
                 CALL NEXT
               </button>
               <button
                 type="button"
-                disabled={doctorId == null}
-                onClick={() => queueAction("HOLD", null, doctorId)}
-                className="rounded-xl bg-amber-200 px-4 py-2.5 text-xs font-bold text-amber-950 transition hover:bg-amber-300 disabled:opacity-50 sm:text-sm"
+                disabled={doctorId == null || !servingEntry || busy}
+                onClick={() => runQueueAction("HOLD")}
+                className="rounded-xl bg-amber-200 px-4 py-2.5 text-xs font-bold text-amber-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
               >
                 Hold Current
               </button>
               <button
                 type="button"
-                disabled={doctorId == null}
-                onClick={() => queueAction("SKIP", null, doctorId)}
-                className="rounded-xl bg-rose-200 px-4 py-2.5 text-xs font-bold text-rose-950 transition hover:bg-rose-300 disabled:opacity-50 sm:text-sm"
+                disabled={doctorId == null || !servingEntry || busy}
+                onClick={() => runQueueAction("SKIP")}
+                className="rounded-xl bg-rose-200 px-4 py-2.5 text-xs font-bold text-rose-950 transition hover:bg-rose-300 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
               >
                 Skip Current
               </button>
@@ -149,6 +163,12 @@ export default function QueueManagementPage() {
           </div>
         </div>
       </section>
+
+      {actionError && (
+        <div className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+          {actionError}
+        </div>
+      )}
 
       <section className="mt-6 rounded-2xl border border-teal-200/75 bg-white p-5 shadow-2xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -184,8 +204,9 @@ export default function QueueManagementPage() {
                     entry.status !== "Cancelled" && (
                     <button
                       type="button"
-                      onClick={() => queueAction("RECALL", entry.id, doctorId)}
-                      className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800"
+                      disabled={busy}
+                      onClick={() => runQueueAction("RECALL", entry.id)}
+                      className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
                     >
                       Recall / Call
                     </button>

@@ -4,7 +4,7 @@
 // ============================================================
 
 import { useEffect, useRef, useState } from 'react';
-import { getSlotsForDate, useClinicFlowStore } from '../../data/clinicFlowStore';
+import { getSlotsForDate, useClinicFlowStore } from '@/data/clinicFlowStore';
 import { getTodayIso, isPastIsoDate } from '@/lib/schedule';
 import { getDoctorServices } from '@/api/doctorServiceApi';
 
@@ -144,9 +144,17 @@ export default function BookAppointmentPage() {
   }, [date, loadSlotsForDate]);
 
   useEffect(() => {
+    let active = true;
     getDoctorServices()
-      .then(setDoctorServices)
-      .catch(() => setDoctorServices([]));
+      .then((data) => {
+        if (active) setDoctorServices(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (active) setDoctorServices([]);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const effectiveServiceId = activeServices.some((s) => s.id === serviceId)
@@ -227,6 +235,7 @@ export default function BookAppointmentPage() {
     try {
       const res = await bookAppointment({
         serviceId: effectiveServiceId,
+        doctorId: selectedDoctor?.doctorId ?? null,
         doctorName: effectiveDoctorName,
         date,
         slotId: selectedSlotId,
@@ -240,9 +249,12 @@ export default function BookAppointmentPage() {
       }
 
       setSelectedSlotId('');
+      const booked = res.appointment;
       setAlertState({
         type: 'success',
-        text: `Booked ${res.appointment.serviceName} on ${res.appointment.date} at ${res.appointment.time} (Queue ${res.appointment.queueNumber}).`,
+        text: booked
+          ? `Booked ${booked.serviceName} on ${booked.date} at ${booked.time} (Queue ${booked.queueNumber}).`
+          : 'Appointment booked successfully.',
       });
     } finally {
       setSubmitting(false);
@@ -371,13 +383,17 @@ export default function BookAppointmentPage() {
               value={date}
               onChange={(e) => {
                 const nextDate = e.target.value;
-                if (isPastIsoDate(nextDate)) {
+                if (!nextDate || isPastIsoDate(nextDate)) {
                   setDate(todayIso);
                   setSelectedSlotId('');
-                  setAlertState({
-                    type: 'error',
-                    text: 'Past dates cannot be booked. Date reset to today.',
-                  });
+                  setAlertState(
+                    nextDate
+                      ? {
+                          type: 'error',
+                          text: 'Past dates cannot be booked. Date reset to today.',
+                        }
+                      : null,
+                  );
                   return;
                 }
                 setDate(nextDate);
@@ -458,6 +474,11 @@ export default function BookAppointmentPage() {
                   </button>
                 );
               })}
+              {slotsForDate.length === 0 && (
+                <div className="col-span-full rounded-xl border border-teal-200/70 bg-white px-4 py-6 text-center text-sm text-slate-500">
+                  No time slots available for this date yet.
+                </div>
+              )}
             </div>
           </div>
         </section>

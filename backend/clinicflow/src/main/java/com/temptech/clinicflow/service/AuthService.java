@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +30,8 @@ import com.temptech.clinicflow.repository.UserRepository;
 
 @Service
 public class AuthService {
+
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
     private final UserRepository userRepository;
     private final PatientRepository patientRepository;
@@ -58,26 +61,7 @@ public class AuthService {
 
     @Transactional
     public Map<String, Object> register(Map<String, String> req) {
-        String name = req.getOrDefault("name", "").trim();
-        String email = req.getOrDefault("email", "").trim().toLowerCase();
-        String contactNumber = req.getOrDefault("contactNumber", "").trim();
-        String password = req.getOrDefault("password", "");
-
-        if (name.isEmpty() || email.isEmpty() || password.length() < 8) {
-            throw new IllegalArgumentException("Name, valid email, and a password of at least 8 characters are required.");
-        }
-        if (userRepository.existsByEmailIgnoreCase(email)) {
-            throw new IllegalArgumentException("An account with this email already exists.");
-        }
-
-        User user = new User();
-        user.setName(name);
-        user.setEmail(email);
-        user.setContactNumber(contactNumber);
-        user.setPassword(passwordEncoder.encode(password));
-        user.setRole("patient");
-        user.setActive(true);
-        user = userRepository.save(user);
+        User user = createUser(req, "patient");
 
         Patient patient = new Patient();
         patient.setUser(user);
@@ -89,7 +73,7 @@ public class AuthService {
 
     @Transactional
     public Map<String, Object> registerStaff(Map<String, String> req) {
-        String accessCode = req.getOrDefault("accessCode", "").trim();
+        String accessCode = RequestSupport.trimOrEmpty(req, "accessCode");
         if (accessCode.isEmpty() || !accessCode.equals(staffAccessCode)) {
             throw new IllegalArgumentException("Invalid clinic staff access code.");
         }
@@ -115,18 +99,38 @@ public class AuthService {
                 .orElseThrow(() -> new NotFoundException("Staff account not found: " + staffId));
         User user = staff.getUser();
 
+        if (!active && actingUserId != null && actingUserId.equals(user.getUserId())) {
+            throw new IllegalArgumentException("You cannot deactivate your own staff account.");
+        }
+        if (!active && user.isActive()) {
+            long activeStaffCount = staffRepository.findAll().stream()
+                    .filter(s -> s.getUser() != null && s.getUser().isActive())
+                    .count();
+            if (activeStaffCount <= 1) {
+                throw new IllegalArgumentException("Cannot deactivate the last active staff account.");
+            }
+        }
+
         user.setActive(active);
         userRepository.save(user);
         return toStaffDto(staff);
     }
 
     private Staff createStaffInternal(Map<String, String> req) {
-        String name = req.getOrDefault("name", "").trim();
-        String email = req.getOrDefault("email", "").trim().toLowerCase();
-        String contactNumber = req.getOrDefault("contactNumber", "").trim();
-        String password = req.getOrDefault("password", "");
+        User user = createUser(req, "staff");
 
-        if (name.isEmpty() || email.isEmpty() || password.length() < 8) {
+        Staff staff = new Staff();
+        staff.setUser(user);
+        return staffRepository.save(staff);
+    }
+
+    private User createUser(Map<String, String> req, String role) {
+        String name = RequestSupport.trimOrEmpty(req, "name");
+        String email = RequestSupport.trimOrEmpty(req, "email").toLowerCase();
+        String contactNumber = RequestSupport.trimOrEmpty(req, "contactNumber");
+        String password = RequestSupport.rawOrEmpty(req, "password");
+
+        if (name.isEmpty() || !isValidEmail(email) || password.length() < 8) {
             throw new IllegalArgumentException("Name, valid email, and a password of at least 8 characters are required.");
         }
         if (userRepository.existsByEmailIgnoreCase(email)) {
@@ -138,19 +142,18 @@ public class AuthService {
         user.setEmail(email);
         user.setContactNumber(contactNumber);
         user.setPassword(passwordEncoder.encode(password));
-        user.setRole("staff");
+        user.setRole(role);
         user.setActive(true);
-        user = userRepository.save(user);
-
-        Staff staff = new Staff();
-        staff.setUser(user);
-        return staffRepository.save(staff);
+        return userRepository.save(user);
     }
 
     public Map<String, Object> login(Map<String, String> req) {
-        String email = req.getOrDefault("email", "").trim();
-        String password = req.getOrDefault("password", "");
-        String expectedRole = req.getOrDefault("role", "patient").trim().toLowerCase();
+        String email = RequestSupport.trimOrEmpty(req, "email");
+        String password = RequestSupport.rawOrEmpty(req, "password");
+        String expectedRole = RequestSupport.trimOrEmpty(req, "role").toLowerCase();
+        if (expectedRole.isEmpty()) {
+            expectedRole = "patient";
+        }
 
         User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new IllegalArgumentException("Incorrect email or password."));
@@ -180,45 +183,57 @@ public class AuthService {
         Patient patient = resolvePatient(patientId);
         User user = patient.getUser();
 
-        if (req.containsKey("fullName") && !req.get("fullName").isBlank()) {
-            user.setName(req.get("fullName").trim());
+        String fullName = RequestSupport.trimOrEmpty(req, "fullName");
+        if (!fullName.isEmpty()) {
+            user.setName(fullName);
         }
-        if (req.containsKey("email") && !req.get("email").isBlank()) {
-            String newEmail = req.get("email").trim().toLowerCase();
-            if (!newEmail.equalsIgnoreCase(user.getEmail()) && userRepository.existsByEmailIgnoreCase(newEmail)) {
+
+        String rawEmail = RequestSupport.trimOrEmpty(req, "email").toLowerCase();
+        if (!rawEmail.isEmpty()) {
+            if (!isValidEmail(rawEmail)) {
+                throw new IllegalArgumentException("Please enter a valid email address.");
+            }
+            if (!rawEmail.equalsIgnoreCase(user.getEmail()) && userRepository.existsByEmailIgnoreCase(rawEmail)) {
                 throw new IllegalArgumentException("That email address is already in use.");
             }
-            user.setEmail(newEmail);
+            user.setEmail(rawEmail);
         }
-        if (req.containsKey("phone")) {
-            user.setContactNumber(req.get("phone").trim());
+
+        if (req != null && req.containsKey("phone")) {
+            user.setContactNumber(RequestSupport.trimOrEmpty(req, "phone"));
         }
         userRepository.save(user);
 
-        if (req.containsKey("dateOfBirth") && !req.get("dateOfBirth").isBlank()) {
-            patient.setDateOfBirth(LocalDate.parse(req.get("dateOfBirth").trim()));
+        if (req != null && req.containsKey("dateOfBirth")) {
+            String dob = RequestSupport.trimOrEmpty(req, "dateOfBirth");
+            patient.setDateOfBirth(dob.isEmpty() ? null : LocalDate.parse(dob));
         }
-        if (req.containsKey("sex")) {
-            patient.setGender(req.get("sex"));
+        if (req != null && req.containsKey("sex")) {
+            patient.setGender(RequestSupport.trimOrEmpty(req, "sex"));
         }
-        if (req.containsKey("bloodType")) {
-            patient.setBloodType(req.get("bloodType"));
+        if (req != null && req.containsKey("bloodType")) {
+            String bloodType = RequestSupport.trimOrEmpty(req, "bloodType");
+            patient.setBloodType(bloodType.isEmpty() ? "Unknown" : bloodType);
         }
-        if (req.containsKey("address")) {
-            patient.setAddress(req.get("address"));
+        if (req != null && req.containsKey("address")) {
+            patient.setAddress(RequestSupport.trimOrEmpty(req, "address"));
         }
-        if (req.containsKey("allergies")) {
-            patient.setAllergies(req.get("allergies"));
+        if (req != null && req.containsKey("allergies")) {
+            patient.setAllergies(RequestSupport.trimOrEmpty(req, "allergies"));
         }
-        if (req.containsKey("emergencyContact")) {
-            patient.setEmergencyContact(req.get("emergencyContact"));
+        if (req != null && req.containsKey("emergencyContact")) {
+            patient.setEmergencyContact(RequestSupport.trimOrEmpty(req, "emergencyContact"));
         }
-        if (req.containsKey("medicalNotes")) {
-            patient.setMedicalNotes(req.get("medicalNotes"));
+        if (req != null && req.containsKey("medicalNotes")) {
+            patient.setMedicalNotes(RequestSupport.trimOrEmpty(req, "medicalNotes"));
         }
 
         patient = patientRepository.save(patient);
         return toPatientDto(patient);
+    }
+
+    private boolean isValidEmail(String email) {
+        return email != null && EMAIL_PATTERN.matcher(email).matches();
     }
 
     public List<Map<String, Object>> getAllPatientsForStaff() {

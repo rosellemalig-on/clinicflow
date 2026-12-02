@@ -9,19 +9,26 @@ import { useClinicFlowStore } from "@/data/clinicFlowStore";
 export default function ReportsPage() {
   const { state } = useClinicFlowStore();
 
+  const activeAppointments = useMemo(
+    () => state.appointments.filter((a) => a.status !== "Cancelled"),
+    [state.appointments],
+  );
+
   const mostRequestedService = useMemo(() => {
     const counts = {};
-    state.appointments.forEach((a) => {
+    activeAppointments.forEach((a) => {
+      if (!a.serviceName) return;
       counts[a.serviceName] = (counts[a.serviceName] || 0) + 1;
     });
     const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
     return sorted[0]
       ? { name: sorted[0][0], count: sorted[0][1] }
-      : { name: "General Consultation", count: 0 };
-  }, [state.appointments]);
+      : { name: "No bookings yet", count: 0 };
+  }, [activeAppointments]);
 
-  const maxPatients = Math.max(1, ...state.dailyStats.map((d) => d.patients));
-  const totalWeeklyPatients = state.dailyStats.reduce((sum, d) => sum + d.patients, 0);
+  const peakPatients = Math.max(0, ...state.dailyStats.map((d) => Number(d.patients || 0)));
+  const maxBarPatients = Math.max(1, peakPatients);
+  const totalWeeklyPatients = state.dailyStats.reduce((sum, d) => sum + Number(d.patients || 0), 0);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -47,7 +54,7 @@ export default function ReportsPage() {
                 Recorded Appointments
               </p>
               <p className="mt-1 text-3xl font-extrabold text-white">
-                {state.appointments.length}
+                {activeAppointments.length}
               </p>
             </div>
 
@@ -85,7 +92,7 @@ export default function ReportsPage() {
             </p>
           </div>
           <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-bold text-teal-800">
-            Peak: {maxPatients} patient{maxPatients === 1 ? "" : "s"}
+            Peak: {peakPatients} patient{peakPatients === 1 ? "" : "s"}
           </span>
         </div>
 
@@ -94,8 +101,9 @@ export default function ReportsPage() {
           style={{ gridTemplateColumns: `repeat(${state.dailyStats.length}, minmax(0, 1fr))` }}
         >
           {state.dailyStats.map((item) => {
-            const heightPct = Math.round((item.patients / maxPatients) * 100);
-            const isPeak = item.patients > 0 && item.patients === maxPatients;
+            const count = Number(item.patients || 0);
+            const heightPct = Math.round((count / maxBarPatients) * 100);
+            const isPeak = count > 0 && count === peakPatients;
             return (
               <div
                 key={item.day}

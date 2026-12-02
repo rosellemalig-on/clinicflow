@@ -9,6 +9,7 @@ import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,6 +38,7 @@ public class DoctorController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<Map<String, Object>> create(@RequestBody Map<String, Object> body) {
         Doctor entity = new Doctor();
         applyFields(entity, body, true);
@@ -45,6 +47,7 @@ public class DoctorController {
     }
 
     @PutMapping("/{id}")
+    @Transactional
     public Map<String, Object> update(@PathVariable Integer id, @RequestBody Map<String, Object> body) {
         Doctor entity = repository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Doctor not found: " + id));

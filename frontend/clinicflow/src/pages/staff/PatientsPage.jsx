@@ -13,24 +13,15 @@ export default function PatientsPage() {
   const { state } = useClinicFlowStore();
   const [query, setQuery] = useState("");
 
-  const allPatients = state.patients.length > 0
-    ? state.patients
-    : state.queue.entries.map((entry) => ({
-        id: entry.id,
-        fullName: entry.patientName,
-        email: "—",
-        phone: "—",
-        lastService: entry.serviceName,
-        queueStatus: entry.status,
-      }));
+  const allPatients = state.patients;
 
   const filtered = allPatients.filter((p) => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
     return (
-      p.fullName.toLowerCase().includes(q) ||
-      p.email.toLowerCase().includes(q) ||
-      p.id.toLowerCase().includes(q)
+      String(p.fullName || "").toLowerCase().includes(q) ||
+      String(p.email || "").toLowerCase().includes(q) ||
+      String(p.id || "").toLowerCase().includes(q)
     );
   });
 

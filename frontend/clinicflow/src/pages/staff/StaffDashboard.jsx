@@ -6,12 +6,12 @@ export default function StaffDashboard() {
   const { state } = useClinicFlowStore();
 
   const waitingCount = state.queue.entries.filter((e) => e.status === "Waiting").length;
-  const servingEntry = state.queue.entries.find((e) => e.status === "Serving");
-  const servingCount = servingEntry ? 1 : 0;
+  const servingEntries = state.queue.entries.filter((e) => e.status === "Serving");
+  const servingEntry = servingEntries[0] || null;
+  const servingCount = servingEntries.length;
   const completedCount = state.queue.entries.filter((e) => e.status === "Completed").length;
   const totalQueueItems = Math.max(1, waitingCount + servingCount + completedCount);
 
-  const servingEntries = state.queue.entries.filter((e) => e.status === "Serving");
   const nowServingLabel =
     servingEntries.length > 1
       ? `${servingEntries.length} doctors`
@@ -22,12 +22,13 @@ export default function StaffDashboard() {
   const mostRequestedService = useMemo(() => {
     const counts = {};
     state.appointments.forEach((a) => {
+      if (a.status === "Cancelled" || !a.serviceName) return;
       counts[a.serviceName] = (counts[a.serviceName] || 0) + 1;
     });
     const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
     return sorted[0]
       ? { name: sorted[0][0], count: sorted[0][1] }
-      : { name: "General Consultation", count: 0 };
+      : { name: "No bookings yet", count: 0 };
   }, [state.appointments]);
 
   const kpis = [

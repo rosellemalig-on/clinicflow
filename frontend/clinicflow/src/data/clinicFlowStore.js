@@ -1,43 +1,42 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import * as appointmentApi from '@/api/appointmentApi';
-import * as doctorApi from '@/api/doctorApi';
-import * as historyApi from '@/api/historyApi';
-import * as myQueueApi from '@/api/myQueueApi';
-import * as notificationApi from '@/api/notificationApi';
-import * as patientApi from '@/api/patientApi';
-import * as paymentApi from '@/api/paymentApi';
-import * as queueApi from '@/api/queueApi';
-import * as reportApi from '@/api/reportApi';
-import * as serviceApi from '@/api/serviceApi';
-import * as staffApi from '@/api/staffApi';
-import { authService } from '@/services/auth.service';
-import { playNotificationSound } from '@/utils/notificationSound';
-
-const DEFAULT_DATE = '2026-11-26';
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import * as appointmentApi from "@/api/appointmentApi";
+import * as doctorApi from "@/api/doctorApi";
+import * as myQueueApi from "@/api/myQueueApi";
+import * as notificationApi from "@/api/notificationApi";
+import * as patientApi from "@/api/patientApi";
+import * as paymentApi from "@/api/paymentApi";
+import * as queueApi from "@/api/queueApi";
+import * as reportApi from "@/api/reportApi";
+import * as serviceApi from "@/api/serviceApi";
+import * as staffApi from "@/api/staffApi";
+import { getTodayIso } from "@/lib/schedule";
+import { authService } from "@/services/auth.service";
+import { playNotificationSound } from "@/utils/notificationSound";
 
 const DEFAULT_DAILY_STATS = [
-  { day: 'Mon', patients: 0 },
-  { day: 'Tue', patients: 0 },
-  { day: 'Wed', patients: 0 },
-  { day: 'Thu', patients: 0 },
-  { day: 'Fri', patients: 0 },
-  { day: 'Sat', patients: 0 },
+  { day: "Mon", patients: 0 },
+  { day: "Tue", patients: 0 },
+  { day: "Wed", patients: 0 },
+  { day: "Thu", patients: 0 },
+  { day: "Fri", patients: 0 },
+  { day: "Sat", patients: 0 },
+  { day: "Sun", patients: 0 },
 ];
 
 const INITIAL_STATE = {
   patient: {
-    id: '',
+    id: "",
     patientId: null,
-    fullName: '',
-    email: '',
-    phone: '',
-    dateOfBirth: '',
-    sex: '',
-    bloodType: 'Unknown',
-    address: '',
-    allergies: '',
-    emergencyContact: '',
-    medicalNotes: '',
+    fullName: "",
+    email: "",
+    phone: "",
+    dateOfBirth: "",
+    sex: "",
+    bloodType: "Unknown",
+    address: "",
+    allergies: "",
+    emergencyContact: "",
+    medicalNotes: "",
   },
   patients: [],
   staffAccounts: [],
@@ -45,18 +44,7 @@ const INITIAL_STATE = {
   doctors: [],
   slotsByDate: {},
   appointments: [],
-  visitHistory: [],
   queue: {
-    nowServingNumber: 0,
-    patientQueueNumber: 0,
-    patientQueueCode: null,
-    patientQueueStatus: null,
-    hasActiveTicket: false,
-    patientServiceName: null,
-    patientDoctorName: null,
-    patientAppointmentId: null,
-    patientScheduledAt: null,
-    totalInQueue: 0,
     avgMinutesPerPatient: 5,
     entries: [],
     tickets: [],
@@ -75,8 +63,9 @@ export function getSlotsForDate(slotsByDate, date) {
 let currentState = INITIAL_STATE;
 const listeners = new Set();
 let initialized = false;
-let activeDate = DEFAULT_DATE;
+let activeDate = getTodayIso();
 let refreshInFlight = false;
+let refreshSeq = 0;
 let notificationsHydratedForKey = null;
 const seenNotificationIds = new Set();
 
@@ -85,7 +74,7 @@ function emitChange() {
 }
 
 function updateStore(updater) {
-  const nextState = typeof updater === 'function' ? updater(currentState) : updater;
+  const nextState = typeof updater === "function" ? updater(currentState) : updater;
   if (nextState === currentState) return;
   currentState = nextState;
   emitChange();
@@ -96,7 +85,7 @@ function getActiveSession() {
 }
 
 function getScopedPatientId(session) {
-  if (session?.role === 'patient' && session?.patientId != null) {
+  if (session?.role === "patient" && session?.patientId != null) {
     return session.patientId;
   }
   return null;
@@ -110,7 +99,7 @@ function resolveNumericId(list, idOrDisplayId, numericKey) {
       String(item[numericKey]) === String(idOrDisplayId),
   );
   if (match && match[numericKey] != null) return match[numericKey];
-  const digits = String(idOrDisplayId).replace(/[^0-9]/g, '');
+  const digits = String(idOrDisplayId).replace(/[^0-9]/g, "");
   return digits ? Number(digits) : null;
 }
 
@@ -134,6 +123,7 @@ export async function loadSlotsForDate(date) {
 export async function refreshClinicFlowStore(dateOverride, { silent = false } = {}) {
   const session = getActiveSession();
   if (!session) {
+    refreshSeq += 1;
     notificationsHydratedForKey = null;
     seenNotificationIds.clear();
     updateStore(INITIAL_STATE);
@@ -143,11 +133,12 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
     return;
   }
 
-  const targetDate = dateOverride || activeDate || DEFAULT_DATE;
+  const requestSeq = ++refreshSeq;
+  const targetDate = dateOverride || activeDate || getTodayIso();
   activeDate = targetDate;
-  const isStaff = session.role === 'staff';
+  const isStaff = session.role === "staff";
   const patientId = getScopedPatientId(session);
-  const sessionKey = `${session.role}:${session.userId ?? session.patientId ?? session.email ?? 'anon'}`;
+  const sessionKey = `${session.role}:${session.userId ?? session.patientId ?? session.email ?? "anon"}`;
 
   refreshInFlight = true;
   if (!silent) {
@@ -162,7 +153,6 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
       queueRes,
       notificationsRes,
       reportRes,
-      historyRes,
       slotsRes,
       profileRes,
       staffPatientsRes,
@@ -172,24 +162,27 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
       doctorApi.getDoctors(),
       appointmentApi.getAppointments(patientId),
       isStaff ? queueApi.getQueueSnapshot(null) : myQueueApi.getMyQueue(patientId),
-      notificationApi.getNotifications(patientId),
+      isStaff ? Promise.resolve(null) : notificationApi.getNotifications(patientId),
       isStaff ? reportApi.getReportSummary(session?.staffId) : Promise.resolve(null),
-      historyApi.getVisitHistory(patientId),
-      appointmentApi.getSlotsByDate(targetDate),
+      isStaff ? Promise.resolve(null) : appointmentApi.getSlotsByDate(targetDate),
       isStaff ? Promise.resolve(null) : patientApi.getPatientProfile(patientId),
-      isStaff ? patientApi.getStaffPatients() : Promise.resolve([]),
-      isStaff ? staffApi.getStaffAccounts() : Promise.resolve([]),
+      isStaff ? patientApi.getStaffPatients() : Promise.resolve(null),
+      isStaff ? staffApi.getStaffAccounts() : Promise.resolve(null),
     ]);
 
-    const firstError = [
-      servicesRes,
-      doctorsRes,
-      appointmentsRes,
-      queueRes,
-    ].find((r) => r.status === 'rejected')?.reason?.message || null;
+    // Discard stale responses if the user logged out or a newer refresh started
+    if (requestSeq !== refreshSeq || !getActiveSession()) {
+      return;
+    }
+
+    const firstError =
+      [servicesRes, doctorsRes, appointmentsRes, queueRes].find((r) => r.status === "rejected")
+        ?.reason?.message || null;
 
     const incomingNotifications =
-      notificationsRes.status === 'fulfilled' && Array.isArray(notificationsRes.value)
+      !isStaff &&
+      notificationsRes.status === "fulfilled" &&
+      Array.isArray(notificationsRes.value)
         ? notificationsRes.value
         : null;
 
@@ -204,9 +197,9 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
           (n) => !seenNotificationIds.has(String(n.id)) && !n.read,
         );
         incomingNotifications.forEach((n) => seenNotificationIds.add(String(n.id)));
-        if (!isStaff && freshUnread.length > 0) {
+        if (freshUnread.length > 0) {
           newlyArrivedNotification =
-            freshUnread.find((n) => n.type === 'next' || n.type === 'approaching') ||
+            freshUnread.find((n) => n.type === "next" || n.type === "approaching") ||
             freshUnread[0];
         }
       }
@@ -214,68 +207,69 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
 
     updateStore((prev) => ({
       ...prev,
-      services: servicesRes.status === 'fulfilled' && Array.isArray(servicesRes.value)
-        ? servicesRes.value
-        : prev.services,
-      doctors: doctorsRes.status === 'fulfilled' && Array.isArray(doctorsRes.value)
-        ? doctorsRes.value
-        : prev.doctors,
-      appointments: appointmentsRes.status === 'fulfilled' && Array.isArray(appointmentsRes.value)
-        ? appointmentsRes.value
-        : prev.appointments,
-      queue: queueRes.status === 'fulfilled' && queueRes.value
-        ? {
-            nowServingNumber: queueRes.value.nowServingNumber ?? 0,
-            patientQueueNumber: queueRes.value.patientQueueNumber ?? 0,
-            patientQueueCode: queueRes.value.patientQueueCode ?? null,
-            patientQueueStatus: queueRes.value.patientQueueStatus ?? null,
-            hasActiveTicket: Boolean(queueRes.value.hasActiveTicket),
-            patientServiceName: queueRes.value.patientServiceName ?? null,
-            patientDoctorName: queueRes.value.patientDoctorName ?? null,
-            patientAppointmentId: queueRes.value.patientAppointmentId ?? null,
-            patientScheduledAt: queueRes.value.patientScheduledAt ?? null,
-            totalInQueue: queueRes.value.totalInQueue ?? 0,
-            avgMinutesPerPatient: queueRes.value.avgMinutesPerPatient ?? 5,
-            entries: Array.isArray(queueRes.value.entries) ? queueRes.value.entries : [],
-            tickets: Array.isArray(queueRes.value.tickets) ? queueRes.value.tickets : [],
-            doctorQueues: Array.isArray(queueRes.value.doctorQueues) ? queueRes.value.doctorQueues : [],
-          }
-        : prev.queue,
-      notifications: incomingNotifications ?? prev.notifications,
-      dailyStats: reportRes.status === 'fulfilled' && Array.isArray(reportRes.value?.dailyStats)
-        ? reportRes.value.dailyStats
-        : prev.dailyStats,
-      visitHistory: historyRes.status === 'fulfilled' && Array.isArray(historyRes.value)
-        ? historyRes.value
-        : prev.visitHistory,
-      slotsByDate: slotsRes.status === 'fulfilled' && Array.isArray(slotsRes.value)
-        ? { ...prev.slotsByDate, [targetDate]: slotsRes.value }
-        : prev.slotsByDate,
+      services:
+        servicesRes.status === "fulfilled" && Array.isArray(servicesRes.value)
+          ? servicesRes.value
+          : prev.services,
+      doctors:
+        doctorsRes.status === "fulfilled" && Array.isArray(doctorsRes.value)
+          ? doctorsRes.value
+          : prev.doctors,
+      appointments:
+        appointmentsRes.status === "fulfilled" && Array.isArray(appointmentsRes.value)
+          ? appointmentsRes.value
+          : prev.appointments,
+      queue:
+        queueRes.status === "fulfilled" && queueRes.value
+          ? {
+              avgMinutesPerPatient: queueRes.value.avgMinutesPerPatient ?? 5,
+              entries: Array.isArray(queueRes.value.entries) ? queueRes.value.entries : [],
+              tickets: Array.isArray(queueRes.value.tickets) ? queueRes.value.tickets : [],
+              doctorQueues: Array.isArray(queueRes.value.doctorQueues)
+                ? queueRes.value.doctorQueues
+                : [],
+            }
+          : prev.queue,
+      notifications: isStaff ? [] : (incomingNotifications ?? prev.notifications),
+      dailyStats:
+        reportRes.status === "fulfilled" && Array.isArray(reportRes.value?.dailyStats)
+          ? reportRes.value.dailyStats
+          : prev.dailyStats,
+      slotsByDate:
+        !isStaff && slotsRes.status === "fulfilled" && Array.isArray(slotsRes.value)
+          ? { ...prev.slotsByDate, [targetDate]: slotsRes.value }
+          : prev.slotsByDate,
       patient: isStaff
         ? INITIAL_STATE.patient
-        : profileRes.status === 'fulfilled' && profileRes.value
+        : profileRes.status === "fulfilled" && profileRes.value
           ? { ...prev.patient, ...profileRes.value }
           : prev.patient,
-      patients: isStaff && staffPatientsRes.status === 'fulfilled' && Array.isArray(staffPatientsRes.value)
-        ? staffPatientsRes.value
-        : [],
-      staffAccounts: isStaff && staffAccountsRes.status === 'fulfilled' && Array.isArray(staffAccountsRes.value)
-        ? staffAccountsRes.value
-        : [],
+      patients: !isStaff
+        ? []
+        : staffPatientsRes.status === "fulfilled" && Array.isArray(staffPatientsRes.value)
+          ? staffPatientsRes.value
+          : prev.patients,
+      staffAccounts: !isStaff
+        ? []
+        : staffAccountsRes.status === "fulfilled" && Array.isArray(staffAccountsRes.value)
+          ? staffAccountsRes.value
+          : prev.staffAccounts,
       loading: false,
       error: firstError,
     }));
 
     if (newlyArrivedNotification) {
       playNotificationSound(newlyArrivedNotification.type);
-      if (typeof window !== 'undefined') {
+      if (typeof window !== "undefined") {
         window.dispatchEvent(
-          new CustomEvent('clinicflow:notification', { detail: newlyArrivedNotification }),
+          new CustomEvent("clinicflow:notification", { detail: newlyArrivedNotification }),
         );
       }
     }
   } finally {
-    refreshInFlight = false;
+    if (requestSeq === refreshSeq) {
+      refreshInFlight = false;
+    }
   }
 }
 
@@ -290,28 +284,39 @@ function getSnapshot() {
   return currentState;
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('clinicflow:session', () => {
+if (typeof window !== "undefined") {
+  const handleSessionChange = () => {
     refreshClinicFlowStore();
-  });
-
-  window.addEventListener('focus', () => {
+  };
+  const handleFocus = () => {
     if (getActiveSession()) {
       refreshClinicFlowStore(undefined, { silent: true });
     }
-  });
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && getActiveSession()) {
+  };
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === "visible" && getActiveSession()) {
       refreshClinicFlowStore(undefined, { silent: true });
     }
-  });
+  };
 
-  window.setInterval(() => {
-    if (document.visibilityState === 'visible' && getActiveSession()) {
+  window.addEventListener("clinicflow:session", handleSessionChange);
+  window.addEventListener("focus", handleFocus);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+
+  const pollTimer = window.setInterval(() => {
+    if (document.visibilityState === "visible" && getActiveSession()) {
       refreshClinicFlowStore(undefined, { silent: true });
     }
   }, 5000);
+
+  if (import.meta.hot) {
+    import.meta.hot.dispose(() => {
+      window.removeEventListener("clinicflow:session", handleSessionChange);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.clearInterval(pollTimer);
+    });
+  }
 }
 
 export function useClinicFlowStore() {
@@ -327,26 +332,24 @@ export function useClinicFlowStore() {
   const updatePatientProfile = useCallback(async (updated) => {
     const session = getActiveSession();
     const patientId =
-      updated?.patientId ||
-      currentState.patient?.patientId ||
-      session?.patientId;
+      updated?.patientId || currentState.patient?.patientId || session?.patientId;
 
     if (!patientId) {
-      throw new Error('No patient record is loaded to update.');
+      throw new Error("No patient record is loaded to update.");
     }
 
     const payload = {};
     const stringFields = [
-      'fullName',
-      'email',
-      'phone',
-      'dateOfBirth',
-      'sex',
-      'bloodType',
-      'address',
-      'allergies',
-      'emergencyContact',
-      'medicalNotes',
+      "fullName",
+      "email",
+      "phone",
+      "dateOfBirth",
+      "sex",
+      "bloodType",
+      "address",
+      "allergies",
+      "emergencyContact",
+      "medicalNotes",
     ];
     stringFields.forEach((field) => {
       if (updated[field] !== undefined && updated[field] !== null) {
@@ -360,7 +363,7 @@ export function useClinicFlowStore() {
       patient: { ...prev.patient, ...saved },
       error: null,
     }));
-    if (session?.role === 'patient') {
+    if (session?.role === "patient") {
       authService.updateSessionUser({
         name: saved.fullName || session.name,
         email: saved.email || session.email,
@@ -375,9 +378,9 @@ export function useClinicFlowStore() {
   const bookAppointment = useCallback(async ({ serviceId, doctorName, doctorId, date, slotId }) => {
     const session = getActiveSession();
     const patientId = session?.patientId || currentState.patient?.patientId;
-    const resolvedServiceId = resolveNumericId(currentState.services, serviceId, 'serviceId');
+    const resolvedServiceId = resolveNumericId(currentState.services, serviceId, "serviceId");
     const daySlots = getSlotsForDate(currentState.slotsByDate, date);
-    const resolvedSlotId = resolveNumericId(daySlots, slotId, 'slotId');
+    const resolvedSlotId = resolveNumericId(daySlots, slotId, "slotId");
     const resolvedDoctorId =
       doctorId ||
       currentState.doctors.find((d) => d.name === doctorName)?.doctorId ||
@@ -398,13 +401,13 @@ export function useClinicFlowStore() {
       return {
         ok: false,
         slotFull: err.status === 409,
-        error: err.message || 'Unable to book this slot.',
+        error: err.message || "Unable to book this slot.",
       };
     }
   }, []);
 
   const updateAppointmentStatus = useCallback(async (appointmentId, status) => {
-    const numericId = resolveNumericId(currentState.appointments, appointmentId, 'appointmentId');
+    const numericId = resolveNumericId(currentState.appointments, appointmentId, "appointmentId");
     if (!numericId) return;
     await appointmentApi.updateAppointmentStatus(numericId, status);
     await refreshClinicFlowStore();
@@ -412,18 +415,21 @@ export function useClinicFlowStore() {
 
   const cancelAppointment = useCallback(async (appointmentId) => {
     const session = getActiveSession();
-    const numericId = resolveNumericId(currentState.appointments, appointmentId, 'appointmentId');
+    const numericId = resolveNumericId(currentState.appointments, appointmentId, "appointmentId");
     if (!numericId) {
-      throw new Error('Unable to identify the appointment to cancel.');
+      throw new Error("Unable to identify the appointment to cancel.");
     }
-    const cancelled = await appointmentApi.cancelAppointment(numericId, getScopedPatientId(session));
+    const cancelled = await appointmentApi.cancelAppointment(
+      numericId,
+      getScopedPatientId(session),
+    );
     await refreshClinicFlowStore();
     return cancelled;
   }, []);
 
   const confirmPayment = useCallback(
-    async (appointmentId, paymentMethod, referenceNumber = '', confirmedBy = 'patient') => {
-      const numericId = resolveNumericId(currentState.appointments, appointmentId, 'appointmentId');
+    async (appointmentId, paymentMethod, referenceNumber = "", confirmedBy = "patient") => {
+      const numericId = resolveNumericId(currentState.appointments, appointmentId, "appointmentId");
       if (!numericId) return null;
       const saved = await paymentApi.confirmPayment(numericId, {
         method: paymentMethod,
@@ -437,7 +443,7 @@ export function useClinicFlowStore() {
   );
 
   const markNotificationRead = useCallback(async (id) => {
-    const numericId = resolveNumericId(currentState.notifications, id, 'notificationId');
+    const numericId = resolveNumericId(currentState.notifications, id, "notificationId");
     if (!numericId) return;
     await notificationApi.markNotificationRead(numericId);
     await refreshClinicFlowStore();
@@ -460,7 +466,7 @@ export function useClinicFlowStore() {
   }, []);
 
   const updateService = useCallback(async (id, updates) => {
-    const numericId = resolveNumericId(currentState.services, id, 'serviceId');
+    const numericId = resolveNumericId(currentState.services, id, "serviceId");
     if (!numericId) return;
     await serviceApi.updateService(numericId, updates);
     await refreshClinicFlowStore();
@@ -471,7 +477,7 @@ export function useClinicFlowStore() {
       name: doc.name.trim(),
       specialty: doc.specialty.trim(),
       department: doc.department?.trim() || doc.specialty.trim(),
-      schedule: doc.schedule?.trim() || 'Mon–Fri, 9:00 AM – 5:00 PM',
+      schedule: doc.schedule?.trim() || "Mon–Fri, 9:00 AM – 5:00 PM",
       scheduleDates: Array.isArray(doc.scheduleDates) ? doc.scheduleDates : [],
       available: true,
     });
@@ -479,7 +485,7 @@ export function useClinicFlowStore() {
   }, []);
 
   const updateDoctor = useCallback(async (id, updates) => {
-    const numericId = resolveNumericId(currentState.doctors, id, 'doctorId');
+    const numericId = resolveNumericId(currentState.doctors, id, "doctorId");
     if (!numericId) return;
     await doctorApi.updateDoctor(numericId, updates);
     await refreshClinicFlowStore();
@@ -489,7 +495,7 @@ export function useClinicFlowStore() {
     const created = await staffApi.createStaffAccount({
       name: account.name.trim(),
       email: account.email.trim(),
-      contactNumber: account.contactNumber?.trim() || '',
+      contactNumber: account.contactNumber?.trim() || "",
       password: account.password,
     });
     await refreshClinicFlowStore();
@@ -498,7 +504,7 @@ export function useClinicFlowStore() {
 
   const toggleStaffAccountStatus = useCallback(async (id, active) => {
     const session = getActiveSession();
-    const numericId = resolveNumericId(currentState.staffAccounts, id, 'staffId');
+    const numericId = resolveNumericId(currentState.staffAccounts, id, "staffId");
     if (!numericId) return;
     await staffApi.updateStaffStatus(numericId, active, session?.userId ?? null);
     await refreshClinicFlowStore();
@@ -506,7 +512,7 @@ export function useClinicFlowStore() {
 
   const queueAction = useCallback(async (action, targetEntryId = null, doctorId = null) => {
     const session = getActiveSession();
-    const entryId = resolveNumericId(currentState.queue.entries, targetEntryId, 'queueEntryId');
+    const entryId = resolveNumericId(currentState.queue.entries, targetEntryId, "queueEntryId");
     await queueApi.performQueueAction({
       action,
       entryId,
@@ -516,13 +522,8 @@ export function useClinicFlowStore() {
     await refreshClinicFlowStore();
   }, []);
 
-  const resetDemoData = useCallback(() => {
-    refreshClinicFlowStore();
-  }, []);
-
   return {
     state,
-    refreshData: refreshClinicFlowStore,
     loadSlotsForDate,
     updatePatientProfile,
     bookAppointment,
@@ -538,6 +539,5 @@ export function useClinicFlowStore() {
     addStaffAccount,
     toggleStaffAccountStatus,
     queueAction,
-    resetDemoData,
   };
 }

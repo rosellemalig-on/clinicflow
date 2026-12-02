@@ -16,8 +16,23 @@ function getInitials(name) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function normalizePatientForm(patient) {
+  return {
+    fullName: patient?.fullName ?? "",
+    email: patient?.email ?? "",
+    phone: patient?.phone ?? "",
+    dateOfBirth: patient?.dateOfBirth ?? "",
+    sex: patient?.sex ?? "",
+    bloodType: patient?.bloodType || "Unknown",
+    address: patient?.address ?? "",
+    allergies: patient?.allergies ?? "",
+    emergencyContact: patient?.emergencyContact ?? "",
+    medicalNotes: patient?.medicalNotes ?? "",
+  };
+}
+
 function ProfileForm({ initialPatient, onSave, onEdit, saving }) {
-  const [form, setForm] = useState(initialPatient);
+  const [form, setForm] = useState(() => normalizePatientForm(initialPatient));
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -309,7 +324,7 @@ export default function ProfilePage() {
       )}
 
       <ProfileForm
-        key={JSON.stringify(state.patient)}
+        key={state.patient.patientId ?? "loading"}
         initialPatient={state.patient}
         onSave={handleSave}
         saving={saving}

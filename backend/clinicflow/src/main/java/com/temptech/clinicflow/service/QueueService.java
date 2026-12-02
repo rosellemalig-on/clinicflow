@@ -16,6 +16,7 @@ import com.temptech.clinicflow.entity.Doctor;
 import com.temptech.clinicflow.entity.Queue;
 import com.temptech.clinicflow.entity.QueueEntry;
 import com.temptech.clinicflow.entity.VisitHistory;
+import com.temptech.clinicflow.exception.NotFoundException;
 import com.temptech.clinicflow.repository.AppointmentRepository;
 import com.temptech.clinicflow.repository.DoctorRepository;
 import com.temptech.clinicflow.repository.QueueEntryRepository;
@@ -66,13 +67,15 @@ public class QueueService {
             totalInQueue = (Integer) primary.get("totalInQueue");
         } else {
             QueueEntry serving = entries.stream()
-                    .filter(e -> "Serving".equals(e.getStatus()))
+                    .filter(e -> "Serving".equalsIgnoreCase(e.getStatus()))
                     .findFirst()
                     .orElse(null);
             nowServingNumber = serving != null
                     ? QueueSupport.parseQueueNum(serving.getQueueNumber())
                     : (queue != null ? queue.getNowServing() : 0);
-            totalInQueue = entries.size();
+            totalInQueue = (int) entries.stream()
+                    .filter(e -> QueueSupport.isActive(e.getStatus()))
+                    .count();
         }
 
         List<Map<String, Object>> entryDtos = entries.stream().map(e -> {
@@ -217,10 +220,8 @@ public class QueueService {
             QueueEntry targetEntry = allEntries.stream()
                     .filter(e -> e.getQueueEntryId().equals(targetEntryId))
                     .findFirst()
-                    .orElse(null);
-            if (targetEntry != null) {
-                scopeDoctorId = QueueSupport.doctorIdOf(targetEntry);
-            }
+                    .orElseThrow(() -> new NotFoundException("Queue entry not found: " + targetEntryId));
+            scopeDoctorId = QueueSupport.doctorIdOf(targetEntry);
         } else if (doctorId == null) {
             throw new IllegalArgumentException("Please select a doctor's queue first.");
         }
@@ -237,110 +238,129 @@ public class QueueService {
                 completedApt.setStatus("Completed");
                 appointmentRepository.save(completedApt);
 
-                VisitHistory vh = new VisitHistory();
-                vh.setPatient(completedApt.getPatient());
-                vh.setQueueEntry(currentServing);
-                vh.setVisitDate(LocalDate.now());
-                String completedSvc = completedApt.getResolvedService() != null
-                        ? completedApt.getResolvedService().getServiceName()
-                        : "Clinic Visit";
-                vh.setOutcome("Completed - " + completedSvc);
-                visitHistoryRepository.save(vh);
+                if (!visitHistoryRepository.existsByQueueEntry_QueueEntryId(currentServing.getQueueEntryId())) {
+                    VisitHistory vh = new VisitHistory();
+                    vh.setPatient(completedApt.getPatient());
+                    vh.setQueueEntry(currentServing);
+                    vh.setVisitDate(LocalDate.now());
+                    String completedSvc = completedApt.getResolvedService() != null
+                            ? completedApt.getResolvedService().getServiceName()
+                            : "Clinic Visit";
+                    vh.setOutcome("Completed - " + completedSvc);
+                    visitHistoryRepository.save(vh);
+                }
             }
 
             QueueEntry nextWaiting = entries.stream()
-                    .filter(e -> "Waiting".equals(e.getStatus()))
+                    .filter(e -> "Waiting".equalsIgnoreCase(e.getStatus()))
                     .findFirst()
                     .orElse(null);
 
             if (nextWaiting != null) {
-                nextWaiting.setStatus("Serving");
-                queueEntryRepository.save(nextWaiting);
-
-                if (queue != null) {
-                    queue.setNowServing(QueueSupport.parseQueueNum(nextWaiting.getQueueNumber()));
-                    queueRepository.save(queue);
-                }
-
-                Doctor doc = nextWaiting.getAppointment().getResolvedDoctor();
-                String withDoctor = doc != null ? " with " + doc.getDoctorName() : "";
-                List<QueueEntry> stillWaiting = entries.stream()
-                        .filter(e -> "Waiting".equals(e.getStatus()) && !e.getQueueEntryId().equals(nextWaiting.getQueueEntryId()))
-                        .toList();
-
-                for (int i = 0; i < stillWaiting.size() && i < 3; i++) {
-                    QueueEntry upcoming = stillWaiting.get(i);
-                    int ahead = i + 1;
-                    if (ahead == 1) {
-                        notificationService.createNotification(
-                                upcoming.getAppointment().getPatient(),
-                                upcoming.getAppointment(),
-                                "next",
-                                "You are next in line!",
-                                "Now serving " + nextWaiting.getQueueNumber() + withDoctor
-                                        + ". Please proceed near the consultation room."
-                        );
-                    } else {
-                        notificationService.createNotification(
-                                upcoming.getAppointment().getPatient(),
-                                upcoming.getAppointment(),
-                                "approaching",
-                                "Your turn is approaching",
-                                "Now serving " + nextWaiting.getQueueNumber() + withDoctor + ". "
-                                        + ahead + " patients ahead of you."
-                        );
-                    }
-                }
+                promoteToServing(nextWaiting, entries, queue);
             }
         } else if ("HOLD".equalsIgnoreCase(action)) {
             QueueEntry target = resolveTarget(entries, targetEntryId, currentServing);
-            if (target != null) {
-                target.setStatus("On Hold");
-                queueEntryRepository.save(target);
+            if (target == null) {
+                throw new IllegalArgumentException("No patient is currently being served to put on hold.");
             }
+            ensureMutableEntry(target, "hold");
+            target.setStatus("On Hold");
+            queueEntryRepository.save(target);
         } else if ("SKIP".equalsIgnoreCase(action)) {
             QueueEntry target = resolveTarget(entries, targetEntryId, currentServing);
-            if (target != null) {
-                boolean wasServing = currentServing != null
-                        && currentServing.getQueueEntryId().equals(target.getQueueEntryId());
-                target.setStatus("Skipped");
-                queueEntryRepository.save(target);
+            if (target == null) {
+                throw new IllegalArgumentException("No patient is currently being served to skip.");
+            }
+            ensureMutableEntry(target, "skip");
+            boolean wasServing = currentServing != null
+                    && currentServing.getQueueEntryId().equals(target.getQueueEntryId());
+            target.setStatus("Skipped");
+            queueEntryRepository.save(target);
 
-                if (wasServing) {
-                    QueueEntry nextWaiting = entries.stream()
-                            .filter(e -> "Waiting".equals(e.getStatus()) && !e.getQueueEntryId().equals(target.getQueueEntryId()))
-                            .findFirst()
-                            .orElse(null);
-                    if (nextWaiting != null) {
-                        nextWaiting.setStatus("Serving");
-                        queueEntryRepository.save(nextWaiting);
-                        if (queue != null) {
-                            queue.setNowServing(QueueSupport.parseQueueNum(nextWaiting.getQueueNumber()));
-                            queueRepository.save(queue);
-                        }
-                    }
+            if (wasServing) {
+                QueueEntry nextWaiting = entries.stream()
+                        .filter(e -> "Waiting".equalsIgnoreCase(e.getStatus())
+                                && !e.getQueueEntryId().equals(target.getQueueEntryId()))
+                        .findFirst()
+                        .orElse(null);
+                if (nextWaiting != null) {
+                    promoteToServing(nextWaiting, entries, queue);
                 }
             }
-        } else if ("RECALL".equalsIgnoreCase(action) && targetEntryId != null) {
+        } else if ("RECALL".equalsIgnoreCase(action)) {
+            if (targetEntryId == null) {
+                throw new IllegalArgumentException("A queue entry ID is required to recall a patient.");
+            }
             QueueEntry target = entries.stream()
                     .filter(e -> e.getQueueEntryId().equals(targetEntryId))
                     .findFirst()
-                    .orElse(null);
-            if (target != null) {
-                if (currentServing != null && !currentServing.getQueueEntryId().equals(target.getQueueEntryId())) {
-                    currentServing.setStatus("Waiting");
-                    queueEntryRepository.save(currentServing);
-                }
-                target.setStatus("Serving");
-                queueEntryRepository.save(target);
-                if (queue != null) {
-                    queue.setNowServing(QueueSupport.parseQueueNum(target.getQueueNumber()));
-                    queueRepository.save(queue);
-                }
+                    .orElseThrow(() -> new NotFoundException("Queue entry not found: " + targetEntryId));
+            ensureMutableEntry(target, "recall");
+            if (currentServing != null && !currentServing.getQueueEntryId().equals(target.getQueueEntryId())) {
+                currentServing.setStatus("Waiting");
+                queueEntryRepository.save(currentServing);
             }
+            target.setStatus("Serving");
+            queueEntryRepository.save(target);
+            if (queue != null) {
+                queue.setNowServing(QueueSupport.parseQueueNum(target.getQueueNumber()));
+                queueRepository.save(queue);
+            }
+        } else {
+            throw new IllegalArgumentException("Unsupported queue action: " + action);
         }
 
         return getQueueSnapshot(patientId);
+    }
+
+    private void ensureMutableEntry(QueueEntry entry, String verb) {
+        if ("Completed".equalsIgnoreCase(entry.getStatus()) || "Cancelled".equalsIgnoreCase(entry.getStatus())) {
+            throw new IllegalArgumentException(
+                    "Cannot " + verb + " a queue entry that is already " + entry.getStatus().toLowerCase() + "."
+            );
+        }
+    }
+
+    private void promoteToServing(QueueEntry nextWaiting, List<QueueEntry> entries, Queue queue) {
+        nextWaiting.setStatus("Serving");
+        queueEntryRepository.save(nextWaiting);
+
+        if (queue != null) {
+            queue.setNowServing(QueueSupport.parseQueueNum(nextWaiting.getQueueNumber()));
+            queueRepository.save(queue);
+        }
+
+        Doctor doc = nextWaiting.getAppointment().getResolvedDoctor();
+        String withDoctor = doc != null ? " with " + doc.getDoctorName() : "";
+        List<QueueEntry> stillWaiting = entries.stream()
+                .filter(e -> "Waiting".equalsIgnoreCase(e.getStatus())
+                        && !e.getQueueEntryId().equals(nextWaiting.getQueueEntryId()))
+                .toList();
+
+        for (int i = 0; i < stillWaiting.size() && i < 3; i++) {
+            QueueEntry upcoming = stillWaiting.get(i);
+            int ahead = i + 1;
+            if (ahead == 1) {
+                notificationService.createNotification(
+                        upcoming.getAppointment().getPatient(),
+                        upcoming.getAppointment(),
+                        "next",
+                        "You are next in line!",
+                        "Now serving " + nextWaiting.getQueueNumber() + withDoctor
+                                + ". Please proceed near the consultation room."
+                );
+            } else {
+                notificationService.createNotification(
+                        upcoming.getAppointment().getPatient(),
+                        upcoming.getAppointment(),
+                        "approaching",
+                        "Your turn is approaching",
+                        "Now serving " + nextWaiting.getQueueNumber() + withDoctor + ". "
+                                + ahead + " patients ahead of you."
+                );
+            }
+        }
     }
 
     private QueueEntry resolveTarget(List<QueueEntry> entries, Integer targetEntryId, QueueEntry currentServing) {
@@ -361,7 +381,7 @@ public class QueueService {
 
     private QueueEntry findServing(List<QueueEntry> doctorEntries) {
         return doctorEntries.stream()
-                .filter(e -> "Serving".equals(e.getStatus()))
+                .filter(e -> "Serving".equalsIgnoreCase(e.getStatus()))
                 .findFirst()
                 .orElse(null);
     }
@@ -370,7 +390,7 @@ public class QueueService {
         QueueEntry serving = findServing(doctorEntries);
         if (serving != null) return serving;
         return doctorEntries.stream()
-                .filter(e -> "Completed".equals(e.getStatus()) || "Skipped".equals(e.getStatus()))
+                .filter(e -> "Completed".equalsIgnoreCase(e.getStatus()) || "Skipped".equalsIgnoreCase(e.getStatus()))
                 .max(Comparator.comparingInt(e -> QueueSupport.parseQueueNum(e.getQueueNumber())))
                 .orElse(null);
     }

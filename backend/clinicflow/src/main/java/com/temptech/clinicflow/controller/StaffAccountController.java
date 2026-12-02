@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.temptech.clinicflow.service.AuthService;
+import com.temptech.clinicflow.service.RequestSupport;
 
 @RestController
 @RequestMapping("/api/staff/accounts")
@@ -44,14 +45,7 @@ public class StaffAccountController {
             throw new IllegalArgumentException("Account active status is required.");
         }
         boolean active = Boolean.parseBoolean(String.valueOf(body.get("active")));
-        Integer actingUserId = parseIntOrNull(body.get("actingUserId"));
+        Integer actingUserId = RequestSupport.parseIntOrNull(body.get("actingUserId"));
         return authService.updateStaffStatus(staffId, active, actingUserId);
-    }
-
-    private Integer parseIntOrNull(Object raw) {
-        if (raw == null) return null;
-        if (raw instanceof Number n) return n.intValue();
-        String digits = String.valueOf(raw).replaceAll("[^0-9]", "");
-        return digits.isEmpty() ? null : Integer.parseInt(digits);
     }
 }

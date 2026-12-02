@@ -6,4 +6,4 @@
 import api from "./api";
 
 export const getReportSummary = (staffId) =>
-  api.get(staffId ? `/reports/summary?staffId=${staffId}` : "/reports/summary");
+  api.get(staffId ? `/reports/summary?staffId=${encodeURIComponent(staffId)}` : "/reports/summary");

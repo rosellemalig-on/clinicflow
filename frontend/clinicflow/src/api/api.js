@@ -18,7 +18,7 @@ async function request(method, path, body) {
   try {
     response = await fetch(url, options);
   } catch {
-    throw new Error("Unable to reach the ClinicFlow backend at http://localhost:8080. Make sure Spring Boot is running.");
+    throw new Error(`Unable to reach the ClinicFlow backend at ${BASE_URL}. Make sure Spring Boot is running.`);
   }
 
   const text = await response.text();
@@ -42,12 +42,10 @@ async function request(method, path, body) {
 }
 
 const api = {
-  baseURL: BASE_URL,
   get: (path) => request("GET", path),
   post: (path, body) => request("POST", path, body),
   put: (path, body) => request("PUT", path, body),
   patch: (path, body) => request("PATCH", path, body),
-  del: (path) => request("DELETE", path),
 };
 
 export default api;

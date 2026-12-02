@@ -6,6 +6,20 @@ const TABS = ["All", "Confirmed", "Completed", "Cancelled"];
 export default function AppointmentsPage() {
   const { state, updateAppointmentStatus, confirmPayment } = useClinicFlowStore();
   const [filter, setFilter] = useState("All");
+  const [busyId, setBusyId] = useState(null);
+  const [actionError, setActionError] = useState("");
+
+  const runRowAction = async (id, fn) => {
+    setActionError("");
+    setBusyId(id);
+    try {
+      await fn();
+    } catch (err) {
+      setActionError(err.message || "Unable to update appointment.");
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const filtered = state.appointments.filter((apt) =>
     filter === "All" ? true : apt.status === filter,
@@ -92,6 +106,12 @@ export default function AppointmentsPage() {
         })}
       </div>
 
+      {actionError && (
+        <div className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+          {actionError}
+        </div>
+      )}
+
       <div className="mt-5 overflow-x-auto rounded-2xl border border-teal-200/75 bg-white shadow-2xs">
         <table className="data-table">
           <thead>
@@ -169,17 +189,20 @@ export default function AppointmentsPage() {
                       {!isPaid && apt.status !== "Cancelled" && (
                         <button
                           type="button"
+                          disabled={busyId === apt.id}
                           onClick={() =>
-                            confirmPayment(
-                              apt.id,
-                              apt.paymentMethod && apt.paymentMethod !== "Unselected"
-                                ? apt.paymentMethod
-                                : "Cash at Clinic",
-                              apt.paymentReference || "",
-                              "staff",
+                            runRowAction(apt.id, () =>
+                              confirmPayment(
+                                apt.id,
+                                apt.paymentMethod && apt.paymentMethod !== "Unselected"
+                                  ? apt.paymentMethod
+                                  : "Cash at Clinic",
+                                apt.paymentReference || "",
+                                "staff",
+                              ),
                             )
                           }
-                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition disabled:opacity-60 ${
                             isVerifying
                               ? "border-teal-700 bg-teal-700 text-white hover:bg-teal-800"
                               : "border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
@@ -188,11 +211,14 @@ export default function AppointmentsPage() {
                           {isVerifying ? "Verify & Mark Paid" : "Confirm Cash"}
                         </button>
                       )}
-                      {apt.status !== "Completed" && (
+                      {apt.status === "Confirmed" && (
                         <button
                           type="button"
-                          onClick={() => updateAppointmentStatus(apt.id, "Completed")}
-                          className="table-action"
+                          disabled={busyId === apt.id}
+                          onClick={() =>
+                            runRowAction(apt.id, () => updateAppointmentStatus(apt.id, "Completed"))
+                          }
+                          className="table-action disabled:opacity-60"
                         >
                           Complete
                         </button>
@@ -200,8 +226,11 @@ export default function AppointmentsPage() {
                       {apt.status === "Confirmed" && (
                         <button
                           type="button"
-                          onClick={() => updateAppointmentStatus(apt.id, "Cancelled")}
-                          className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 transition hover:border-rose-400 hover:bg-rose-50"
+                          disabled={busyId === apt.id}
+                          onClick={() =>
+                            runRowAction(apt.id, () => updateAppointmentStatus(apt.id, "Cancelled"))
+                          }
+                          className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 transition hover:border-rose-400 hover:bg-rose-50 disabled:opacity-60"
                         >
                           Cancel
                         </button>

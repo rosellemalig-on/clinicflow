@@ -7,6 +7,7 @@ import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,6 +36,7 @@ public class ClinicServiceController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<Map<String, Object>> create(@RequestBody Map<String, Object> body) {
         ClinicService entity = new ClinicService();
         applyFields(entity, body, true);
@@ -43,6 +45,7 @@ public class ClinicServiceController {
     }
 
     @PutMapping("/{id}")
+    @Transactional
     public Map<String, Object> update(@PathVariable Integer id, @RequestBody Map<String, Object> body) {
         ClinicService entity = repository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Service not found: " + id));
@@ -63,12 +66,30 @@ public class ClinicServiceController {
         }
 
         if (body.containsKey("fee") && body.get("fee") != null) {
-            target.setFee(new BigDecimal(String.valueOf(body.get("fee"))));
+            try {
+                BigDecimal fee = new BigDecimal(String.valueOf(body.get("fee")).trim());
+                if (fee.compareTo(BigDecimal.ZERO) < 0) {
+                    throw new IllegalArgumentException("Service fee cannot be negative.");
+                }
+                target.setFee(fee);
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Service fee must be a valid number.");
+            }
         }
 
         Object durVal = body.containsKey("durationMin") ? body.get("durationMin") : body.get("duration");
         if (durVal != null) {
-            target.setDuration(Integer.parseInt(String.valueOf(durVal)));
+            try {
+                int duration = durVal instanceof Number n
+                        ? n.intValue()
+                        : Integer.parseInt(String.valueOf(durVal).trim());
+                if (duration <= 0) {
+                    throw new IllegalArgumentException("Service duration must be greater than 0 minutes.");
+                }
+                target.setDuration(duration);
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Service duration must be a valid whole number.");
+            }
         } else if (isCreate && target.getDuration() <= 0) {
             target.setDuration(30);
         }

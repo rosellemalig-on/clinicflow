@@ -49,7 +49,7 @@ export function LoginPage({ role = "patient" }) {
           ? "Manage schedules, live queues, services, doctors, payments, and clinic reports."
           : "Sign in to book visits, follow your queue, and manage your clinic records."}
       </p>
-      <AuthForm role={role} />
+      <AuthForm key={role} role={role} />
     </>
   );
 }

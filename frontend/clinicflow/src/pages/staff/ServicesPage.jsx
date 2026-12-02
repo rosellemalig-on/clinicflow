@@ -39,6 +39,8 @@ export default function ServicesPage() {
     fee: "",
     durationMin: "20",
   });
+  const [serviceError, setServiceError] = useState("");
+  const [busyServiceId, setBusyServiceId] = useState(null);
 
   // Doctor state
   const [doctorName, setDoctorName] = useState("");
@@ -47,6 +49,7 @@ export default function ServicesPage() {
   const [editingDocId, setEditingDocId] = useState(null);
   const [editSchedule, setEditSchedule] = useState(() => createDefaultSchedule());
   const [doctorError, setDoctorError] = useState("");
+  const [busyDoctorId, setBusyDoctorId] = useState(null);
 
   const activeServicesCount = state.services.filter((s) => s.active).length;
   const availableDoctorsCount = state.doctors.filter((d) => d.available).length;
@@ -54,8 +57,40 @@ export default function ServicesPage() {
   const handleAddService = async (e) => {
     e.preventDefault();
     if (!newService.name.trim()) return;
-    await addService(newService);
-    setNewService({ name: "", fee: "", durationMin: "20" });
+    setServiceError("");
+    setBusyServiceId("create");
+    try {
+      await addService(newService);
+      setNewService({ name: "", fee: "", durationMin: "20" });
+    } catch (err) {
+      setServiceError(err.message || "Unable to add clinic service.");
+    } finally {
+      setBusyServiceId(null);
+    }
+  };
+
+  const handleUpdateService = async (svcId, updates) => {
+    setServiceError("");
+    setBusyServiceId(svcId);
+    try {
+      await updateService(svcId, updates);
+    } catch (err) {
+      setServiceError(err.message || "Unable to update clinic service.");
+    } finally {
+      setBusyServiceId(null);
+    }
+  };
+
+  const handleToggleDoctorAvailable = async (doc) => {
+    setDoctorError("");
+    setBusyDoctorId(doc.id);
+    try {
+      await updateDoctor(doc.id, { available: !doc.available });
+    } catch (err) {
+      setDoctorError(err.message || "Unable to update doctor availability.");
+    } finally {
+      setBusyDoctorId(null);
+    }
   };
 
   const handleAddDoctor = async (e) => {
@@ -208,6 +243,11 @@ export default function ServicesPage() {
 
           <div className="rounded-2xl border border-teal-200/75 bg-white p-5 shadow-2xs sm:p-6">
             <h3 className="text-sm font-bold text-[#062b26]">Add service</h3>
+            {serviceError && (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                {serviceError}
+              </div>
+            )}
             <form onSubmit={handleAddService} className="mt-3.5 space-y-4">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
                 <label className="block min-w-0">
@@ -269,8 +309,12 @@ export default function ServicesPage() {
               </div>
 
               <div className="flex justify-end">
-                <button type="submit" className="primary-button whitespace-nowrap px-5 py-2.5">
-                  Add service
+                <button
+                  type="submit"
+                  disabled={busyServiceId === "create"}
+                  className="primary-button whitespace-nowrap px-5 py-2.5"
+                >
+                  {busyServiceId === "create" ? "Adding…" : "Add service"}
                 </button>
               </div>
             </form>
@@ -299,15 +343,17 @@ export default function ServicesPage() {
                 <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => updateService(svc.id, { fee: svc.fee + 50 })}
-                    className="rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1.5 text-xs font-bold text-teal-800 transition hover:border-teal-500 hover:bg-teal-100"
+                    disabled={busyServiceId === svc.id}
+                    onClick={() => handleUpdateService(svc.id, { fee: Number(svc.fee || 0) + 50 })}
+                    className="rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1.5 text-xs font-bold text-teal-800 transition hover:border-teal-500 hover:bg-teal-100 disabled:opacity-60"
                   >
                     +₱50
                   </button>
                   <button
                     type="button"
-                    onClick={() => updateService(svc.id, { active: !svc.active })}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                    disabled={busyServiceId === svc.id}
+                    onClick={() => handleUpdateService(svc.id, { active: !svc.active })}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition disabled:opacity-60 ${
                       svc.active
                         ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
                         : "bg-rose-100 text-rose-800 hover:bg-rose-200"
@@ -414,8 +460,9 @@ export default function ServicesPage() {
                     <div className="flex shrink-0 flex-col items-end gap-2">
                       <button
                         type="button"
-                        onClick={() => updateDoctor(doc.id, { available: !doc.available })}
-                        className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                        disabled={busyDoctorId === doc.id}
+                        onClick={() => handleToggleDoctorAvailable(doc)}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition disabled:opacity-60 ${
                           doc.available
                             ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
                             : "bg-rose-100 text-rose-800 hover:bg-rose-200"

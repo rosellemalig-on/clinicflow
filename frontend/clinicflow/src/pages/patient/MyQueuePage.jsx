@@ -122,13 +122,15 @@ function QueueTicketCard({
   onConfirmCancel,
 }) {
   const finished = ticket.status === "Completed" || ticket.status === "Skipped";
+  const peopleAhead = Number(ticket.peopleAhead ?? 0);
+  const rawProgress = Number(ticket.progressPercent ?? 0);
   const progressPct = !ticket.active
     ? ticket.status === "Completed"
       ? 100
       : 0
-    : ticket.progressPercent >= 100
+    : rawProgress >= 100
       ? 100
-      : Math.max(8, ticket.progressPercent);
+      : Math.max(8, rawProgress);
   const cancelState = getCancellationState(appointment, nowMs, ticket.status);
   const confirmKey = `hero-${appointment?.id}`;
 
@@ -166,12 +168,12 @@ function QueueTicketCard({
         </div>
         <div className="rounded-xl bg-[#113e38] p-4 text-white">
           <p className="text-[11px] font-bold uppercase tracking-wider text-teal-100/80">People Ahead</p>
-          <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">{finished ? 0 : ticket.peopleAhead}</p>
+          <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">{finished ? 0 : peopleAhead}</p>
         </div>
         <div className="rounded-xl bg-[#fde68a] p-4 text-[#062b26]">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#5b4b12]">Est. Wait</p>
           <p className="mt-1.5 text-2xl font-extrabold sm:text-3xl">
-            {finished ? "0 min" : `${ticket.peopleAhead * (avgMinutes || 5)} min`}
+            {finished ? "0 min" : `${peopleAhead * (avgMinutes || 5)} min`}
           </p>
         </div>
       </div>
