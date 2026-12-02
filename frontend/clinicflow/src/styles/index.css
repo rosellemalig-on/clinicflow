@@ -63,4 +63,16 @@
   .sidebar-scroll::-webkit-scrollbar-thumb:hover {
     background-color: rgba(255, 255, 255, 0.3);
   }
+  .auth-loading-bar {
+    animation: auth-loading-slide 1.15s ease-in-out infinite;
+  }
+}
+
+@keyframes auth-loading-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
 }

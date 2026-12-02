@@ -5,7 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useClinicFlowStore } from "@/data/clinicFlowStore";
 
 export function PortalLayout({ links, role }) {
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthTransitioning } = useAuth();
   const { state } = useClinicFlowStore();
   const navigate = useNavigate();
   const [liveToast, setLiveToast] = useState(null);
@@ -48,8 +48,9 @@ export function PortalLayout({ links, role }) {
     role === "patient" ? state.notifications.filter((n) => !n.read).length : 0;
 
   function handleLogout() {
-    logout();
-    navigate("/", { replace: true });
+    logout(() => {
+      navigate("/", { replace: true });
+    });
   }
 
   return (
@@ -68,8 +69,9 @@ export function PortalLayout({ links, role }) {
             </div>
             <button
               type="button"
+              disabled={isAuthTransitioning}
               onClick={handleLogout}
-              className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-teal-100 transition hover:bg-white/15 hover:text-white"
+              className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-teal-100 transition hover:bg-white/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
             >
               Sign out
             </button>
@@ -125,8 +127,9 @@ export function PortalLayout({ links, role }) {
           </div>
           <button
             type="button"
+            disabled={isAuthTransitioning}
             onClick={handleLogout}
-            className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-left text-xs font-medium text-teal-100/85 transition hover:border-white/20 hover:bg-white/10 hover:text-white"
+            className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-left text-xs font-medium text-teal-100/85 transition hover:border-white/20 hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
           >
             Sign out
           </button>
