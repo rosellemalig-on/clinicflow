@@ -1,3 +1,14 @@
+// ============================================================
+// SHARED CLINICFLOW DATA STORE (USED BY ALL PATIENT & STAFF PAGES)
+//
+// How it works:
+//   - Holds the app's live data (services, doctors, appointments,
+//     queue, notifications, profile, reports) in one central object.
+//   - Automatically refreshes from Spring Boot on login, tab focus,
+//     after any action, and every 5 seconds while the tab is open.
+//   - Any page can call `const { state, ...actions } = useClinicFlowStore()`.
+// ============================================================
+
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import * as appointmentApi from "@/api/appointmentApi";
 import * as doctorApi from "@/api/doctorApi";
@@ -12,6 +23,10 @@ import * as staffApi from "@/api/staffApi";
 import { getTodayIso } from "@/lib/schedule";
 import { authService } from "@/services/auth.service";
 import { playNotificationSound } from "@/utils/notificationSound";
+
+// ============================================================
+// 1. INITIAL EMPTY STATE
+// ============================================================
 
 const DEFAULT_DAILY_STATS = [
   { day: "Mon", patients: 0 },
@@ -60,6 +75,10 @@ export function getSlotsForDate(slotsByDate, date) {
   return slotsByDate[date] || [];
 }
 
+// ============================================================
+// 2. INTERNAL STORE & HELPERS
+// ============================================================
+
 let currentState = INITIAL_STATE;
 const listeners = new Set();
 let initialized = false;
@@ -91,6 +110,7 @@ function getScopedPatientId(session) {
   return null;
 }
 
+// Converts a display ID like "APT-201" or "1" back into its numeric database ID (e.g. 1)
 function resolveNumericId(list, idOrDisplayId, numericKey) {
   if (idOrDisplayId == null) return null;
   const match = list.find(
@@ -102,6 +122,18 @@ function resolveNumericId(list, idOrDisplayId, numericKey) {
   const digits = String(idOrDisplayId).replace(/[^0-9]/g, "");
   return digits ? Number(digits) : null;
 }
+
+// Helper to safely read an array result from Promise.allSettled
+function arrayOrFallback(settledResult, fallback) {
+  if (settledResult.status === "fulfilled" && Array.isArray(settledResult.value)) {
+    return settledResult.value;
+  }
+  return fallback;
+}
+
+// ============================================================
+// 3. LOAD DATA FROM SPRING BOOT BACKEND
+// ============================================================
 
 export async function loadSlotsForDate(date) {
   if (!date) return [];
@@ -122,6 +154,8 @@ export async function loadSlotsForDate(date) {
 
 export async function refreshClinicFlowStore(dateOverride, { silent = false } = {}) {
   const session = getActiveSession();
+
+  // If logged out, reset the store back to empty initial state
   if (!session) {
     refreshSeq += 1;
     notificationsHydratedForKey = null;
@@ -129,6 +163,8 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
     updateStore(INITIAL_STATE);
     return;
   }
+
+  // Skip overlapping background polls if one is already running
   if (silent && refreshInFlight) {
     return;
   }
@@ -146,6 +182,7 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
   }
 
   try {
+    // Fetch all endpoints needed for the current role (patient vs staff) in parallel
     const [
       servicesRes,
       doctorsRes,
@@ -170,7 +207,7 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
       isStaff ? staffApi.getStaffAccounts() : Promise.resolve(null),
     ]);
 
-    // Discard stale responses if the user logged out or a newer refresh started
+    // Ignore outdated responses if the user logged out or a newer refresh started
     if (requestSeq !== refreshSeq || !getActiveSession()) {
       return;
     }
@@ -179,14 +216,10 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
       [servicesRes, doctorsRes, appointmentsRes, queueRes].find((r) => r.status === "rejected")
         ?.reason?.message || null;
 
-    const incomingNotifications =
-      !isStaff &&
-      notificationsRes.status === "fulfilled" &&
-      Array.isArray(notificationsRes.value)
-        ? notificationsRes.value
-        : null;
-
+    // Detect brand-new unread notifications so we can chime & show a toast
+    const incomingNotifications = !isStaff ? arrayOrFallback(notificationsRes, null) : null;
     let newlyArrivedNotification = null;
+
     if (incomingNotifications) {
       if (notificationsHydratedForKey !== sessionKey) {
         seenNotificationIds.clear();
@@ -207,18 +240,9 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
 
     updateStore((prev) => ({
       ...prev,
-      services:
-        servicesRes.status === "fulfilled" && Array.isArray(servicesRes.value)
-          ? servicesRes.value
-          : prev.services,
-      doctors:
-        doctorsRes.status === "fulfilled" && Array.isArray(doctorsRes.value)
-          ? doctorsRes.value
-          : prev.doctors,
-      appointments:
-        appointmentsRes.status === "fulfilled" && Array.isArray(appointmentsRes.value)
-          ? appointmentsRes.value
-          : prev.appointments,
+      services: arrayOrFallback(servicesRes, prev.services),
+      doctors: arrayOrFallback(doctorsRes, prev.doctors),
+      appointments: arrayOrFallback(appointmentsRes, prev.appointments),
       queue:
         queueRes.status === "fulfilled" && queueRes.value
           ? {
@@ -244,16 +268,8 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
         : profileRes.status === "fulfilled" && profileRes.value
           ? { ...prev.patient, ...profileRes.value }
           : prev.patient,
-      patients: !isStaff
-        ? []
-        : staffPatientsRes.status === "fulfilled" && Array.isArray(staffPatientsRes.value)
-          ? staffPatientsRes.value
-          : prev.patients,
-      staffAccounts: !isStaff
-        ? []
-        : staffAccountsRes.status === "fulfilled" && Array.isArray(staffAccountsRes.value)
-          ? staffAccountsRes.value
-          : prev.staffAccounts,
+      patients: isStaff ? arrayOrFallback(staffPatientsRes, prev.patients) : [],
+      staffAccounts: isStaff ? arrayOrFallback(staffAccountsRes, prev.staffAccounts) : [],
       loading: false,
       error: firstError,
     }));
@@ -273,6 +289,10 @@ export async function refreshClinicFlowStore(dateOverride, { silent = false } = 
   }
 }
 
+// ============================================================
+// 4. AUTO-REFRESH LISTENERS & 5-SECOND LIVE POLLING
+// ============================================================
+
 function subscribe(listener) {
   listeners.add(listener);
   return () => {
@@ -285,13 +305,9 @@ function getSnapshot() {
 }
 
 if (typeof window !== "undefined") {
-  const handleSessionChange = () => {
-    refreshClinicFlowStore();
-  };
+  const handleSessionChange = () => refreshClinicFlowStore();
   const handleFocus = () => {
-    if (getActiveSession()) {
-      refreshClinicFlowStore(undefined, { silent: true });
-    }
+    if (getActiveSession()) refreshClinicFlowStore(undefined, { silent: true });
   };
   const handleVisibilityChange = () => {
     if (document.visibilityState === "visible" && getActiveSession()) {
@@ -319,6 +335,10 @@ if (typeof window !== "undefined") {
   }
 }
 
+// ============================================================
+// 5. REACT HOOK & ACTION METHODS CALLED BY PAGES
+// ============================================================
+
 export function useClinicFlowStore() {
   const state = useSyncExternalStore(subscribe, getSnapshot);
 
@@ -329,6 +349,7 @@ export function useClinicFlowStore() {
     }
   }, []);
 
+  // Feature 1: Save Patient Profile
   const updatePatientProfile = useCallback(async (updated) => {
     const session = getActiveSession();
     const patientId =
@@ -339,7 +360,7 @@ export function useClinicFlowStore() {
     }
 
     const payload = {};
-    const stringFields = [
+    const fields = [
       "fullName",
       "email",
       "phone",
@@ -351,11 +372,11 @@ export function useClinicFlowStore() {
       "emergencyContact",
       "medicalNotes",
     ];
-    stringFields.forEach((field) => {
+    for (const field of fields) {
       if (updated[field] !== undefined && updated[field] !== null) {
         payload[field] = String(updated[field]);
       }
-    });
+    }
 
     const saved = await patientApi.updatePatientProfile(patientId, payload);
     updateStore((prev) => ({
@@ -363,6 +384,7 @@ export function useClinicFlowStore() {
       patient: { ...prev.patient, ...saved },
       error: null,
     }));
+
     if (session?.role === "patient") {
       authService.updateSessionUser({
         name: saved.fullName || session.name,
@@ -375,6 +397,7 @@ export function useClinicFlowStore() {
     return saved;
   }, []);
 
+  // Feature 2: Book Appointment
   const bookAppointment = useCallback(async ({ serviceId, doctorName, doctorId, date, slotId }) => {
     const session = getActiveSession();
     const patientId = session?.patientId || currentState.patient?.patientId;
@@ -382,9 +405,7 @@ export function useClinicFlowStore() {
     const daySlots = getSlotsForDate(currentState.slotsByDate, date);
     const resolvedSlotId = resolveNumericId(daySlots, slotId, "slotId");
     const resolvedDoctorId =
-      doctorId ||
-      currentState.doctors.find((d) => d.name === doctorName)?.doctorId ||
-      null;
+      doctorId || currentState.doctors.find((d) => d.name === doctorName)?.doctorId || null;
 
     try {
       const appointment = await appointmentApi.bookAppointment({
@@ -406,6 +427,7 @@ export function useClinicFlowStore() {
     }
   }, []);
 
+  // Staff: Update Appointment Status
   const updateAppointmentStatus = useCallback(async (appointmentId, status) => {
     const numericId = resolveNumericId(currentState.appointments, appointmentId, "appointmentId");
     if (!numericId) return;
@@ -413,6 +435,7 @@ export function useClinicFlowStore() {
     await refreshClinicFlowStore();
   }, []);
 
+  // Patient: Cancel Appointment
   const cancelAppointment = useCallback(async (appointmentId) => {
     const session = getActiveSession();
     const numericId = resolveNumericId(currentState.appointments, appointmentId, "appointmentId");
@@ -427,14 +450,22 @@ export function useClinicFlowStore() {
     return cancelled;
   }, []);
 
+  // Feature 3: Submit or Verify Payment (supports Clinic Wallet + PIN, GCash, Maya, Card, Cash)
   const confirmPayment = useCallback(
-    async (appointmentId, paymentMethod, referenceNumber = "", confirmedBy = "patient") => {
+    async (
+      appointmentId,
+      paymentMethod,
+      referenceNumber = "",
+      confirmedBy = "patient",
+      walletPin = "",
+    ) => {
       const numericId = resolveNumericId(currentState.appointments, appointmentId, "appointmentId");
       if (!numericId) return null;
       const saved = await paymentApi.confirmPayment(numericId, {
         method: paymentMethod,
         referenceNumber,
         confirmedBy,
+        walletPin,
       });
       await refreshClinicFlowStore();
       return saved;
@@ -442,6 +473,7 @@ export function useClinicFlowStore() {
     [],
   );
 
+  // Feature 4: Notifications
   const markNotificationRead = useCallback(async (id) => {
     const numericId = resolveNumericId(currentState.notifications, id, "notificationId");
     if (!numericId) return;
@@ -455,6 +487,7 @@ export function useClinicFlowStore() {
     await refreshClinicFlowStore();
   }, []);
 
+  // Feature 7: Services & Doctors
   const addService = useCallback(async (svc) => {
     await serviceApi.createService({
       name: svc.name.trim(),
@@ -491,6 +524,7 @@ export function useClinicFlowStore() {
     await refreshClinicFlowStore();
   }, []);
 
+  // Staff Accounts
   const addStaffAccount = useCallback(async (account) => {
     const created = await staffApi.createStaffAccount({
       name: account.name.trim(),
@@ -510,6 +544,7 @@ export function useClinicFlowStore() {
     await refreshClinicFlowStore();
   }, []);
 
+  // Feature 8: Staff Queue Actions
   const queueAction = useCallback(async (action, targetEntryId = null, doctorId = null) => {
     const session = getActiveSession();
     const entryId = resolveNumericId(currentState.queue.entries, targetEntryId, "queueEntryId");

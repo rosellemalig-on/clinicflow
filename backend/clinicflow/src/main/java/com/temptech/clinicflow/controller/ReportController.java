@@ -9,6 +9,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.temptech.clinicflow.service.ReportService;
 
+// ============================================================
+// OWNER   : Padilla
+// FEATURE : Feature 9 - Reports & Analytics (API Endpoint)
+//
+// Frontend connection: frontend/clinicflow/src/api/reportApi.js
+// Business logic     : ReportService.java
+// ============================================================
+
 @RestController
 @RequestMapping("/api/reports")
 public class ReportController {
@@ -19,6 +27,8 @@ public class ReportController {
         this.reportService = reportService;
     }
 
+    // GET /api/reports/summary?staffId=1
+    // Returns daily patient counts, total bookings, and the most requested service
     @GetMapping("/summary")
     public Map<String, Object> summary(@RequestParam(required = false) Integer staffId) {
         return reportService.getSummary(staffId);

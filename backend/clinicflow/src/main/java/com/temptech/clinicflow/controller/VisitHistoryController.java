@@ -1,5 +1,6 @@
 package com.temptech.clinicflow.controller;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,11 @@ import com.temptech.clinicflow.entity.QueueEntry;
 import com.temptech.clinicflow.entity.VisitHistory;
 import com.temptech.clinicflow.repository.VisitHistoryRepository;
 
+// ============================================================
+// OWNER   : Lepon
+// FEATURE : Feature 6 - Visit History (API Endpoint)
+// ============================================================
+
 @RestController
 @RequestMapping("/api/history")
 public class VisitHistoryController {
@@ -24,17 +30,36 @@ public class VisitHistoryController {
         this.visitHistoryRepository = visitHistoryRepository;
     }
 
+    // GET /api/history or /api/history?patientId=1
+    // Returns completed clinic visit records (newest first)
     @GetMapping
     public List<Map<String, Object>> list(@RequestParam(required = false) Integer patientId) {
-        List<VisitHistory> records = patientId != null
-                ? visitHistoryRepository.findByPatient_PatientIdOrderByVisitHistoryIdDesc(patientId)
-                : visitHistoryRepository.findAllByOrderByVisitHistoryIdDesc();
-        return records.stream().map(this::toDto).toList();
+        List<VisitHistory> records;
+        if (patientId != null) {
+            records = visitHistoryRepository.findByPatient_PatientIdOrderByVisitHistoryIdDesc(patientId);
+        } else {
+            records = visitHistoryRepository.findAllByOrderByVisitHistoryIdDesc();
+        }
+
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (VisitHistory record : records) {
+            result.add(toDto(record));
+        }
+        return result;
     }
 
     private Map<String, Object> toDto(VisitHistory vh) {
         QueueEntry entry = vh.getQueueEntry();
         Appointment apt = entry != null ? entry.getAppointment() : null;
+
+        String serviceName = "";
+        if (apt != null && apt.getResolvedService() != null) {
+            serviceName = apt.getResolvedService().getServiceName();
+        }
+        String doctorName = "";
+        if (apt != null && apt.getResolvedDoctor() != null) {
+            doctorName = apt.getResolvedDoctor().getDoctorName();
+        }
 
         Map<String, Object> dto = new LinkedHashMap<>();
         dto.put("id", "VH-" + (100 + vh.getVisitHistoryId()));
@@ -44,10 +69,8 @@ public class VisitHistoryController {
         dto.put("visitDate", vh.getVisitDate() != null ? vh.getVisitDate().toString() : "");
         dto.put("outcome", vh.getOutcome() != null ? vh.getOutcome() : "Completed");
         dto.put("queueNumber", entry != null ? entry.getQueueNumber() : "—");
-        dto.put("serviceName", apt != null && apt.getResolvedService() != null
-                ? apt.getResolvedService().getServiceName() : "");
-        dto.put("doctorName", apt != null && apt.getResolvedDoctor() != null
-                ? apt.getResolvedDoctor().getDoctorName() : "");
+        dto.put("serviceName", serviceName);
+        dto.put("doctorName", doctorName);
         return dto;
     }
 }

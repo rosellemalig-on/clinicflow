@@ -1,6 +1,7 @@
 package com.temptech.clinicflow.controller;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,14 @@ import com.temptech.clinicflow.entity.ClinicService;
 import com.temptech.clinicflow.exception.NotFoundException;
 import com.temptech.clinicflow.repository.ClinicServiceRepository;
 
+// ============================================================
+// OWNER   : Padilla
+// FEATURE : Feature 7 - Clinic Services (API Endpoints)
+//
+// Frontend connection: frontend/clinicflow/src/api/serviceApi.js
+// Database table     : clinic_services (ClinicServiceRepository)
+// ============================================================
+
 @RestController
 @RequestMapping("/api/services")
 public class ClinicServiceController {
@@ -30,11 +39,19 @@ public class ClinicServiceController {
         this.repository = repository;
     }
 
+    // GET /api/services
+    // Returns all clinic services (active and inactive)
     @GetMapping
     public List<Map<String, Object>> listAll() {
-        return repository.findAll().stream().map(this::toDto).toList();
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (ClinicService service : repository.findAll()) {
+            result.add(toDto(service));
+        }
+        return result;
     }
 
+    // POST /api/services
+    // Creates a new clinic service
     @PostMapping
     @Transactional
     public ResponseEntity<Map<String, Object>> create(@RequestBody Map<String, Object> body) {
@@ -44,16 +61,22 @@ public class ClinicServiceController {
         return ResponseEntity.status(HttpStatus.CREATED).body(toDto(saved));
     }
 
+    // PUT /api/services/{id}
+    // Updates an existing service's name, fee, duration, or active status
     @PutMapping("/{id}")
     @Transactional
     public Map<String, Object> update(@PathVariable Integer id, @RequestBody Map<String, Object> body) {
-        ClinicService entity = repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Service not found: " + id));
+        ClinicService entity = repository.findById(id).orElse(null);
+        if (entity == null) {
+            throw new NotFoundException("Service not found: " + id);
+        }
         applyFields(entity, body, false);
         return toDto(repository.save(entity));
     }
 
+    // Validates and copies fields from the JSON request onto the ClinicService entity
     private void applyFields(ClinicService target, Map<String, Object> body, boolean isCreate) {
+        // 1. Service name
         Object nameVal = body.containsKey("name") ? body.get("name") : body.get("serviceName");
         if (nameVal != null) {
             String trimmed = String.valueOf(nameVal).trim();
@@ -65,37 +88,48 @@ public class ClinicServiceController {
             throw new IllegalArgumentException("Service name is required.");
         }
 
+        // 2. Consultation fee
         if (body.containsKey("fee") && body.get("fee") != null) {
-            try {
-                BigDecimal fee = new BigDecimal(String.valueOf(body.get("fee")).trim());
-                if (fee.compareTo(BigDecimal.ZERO) < 0) {
-                    throw new IllegalArgumentException("Service fee cannot be negative.");
-                }
-                target.setFee(fee);
-            } catch (NumberFormatException ex) {
-                throw new IllegalArgumentException("Service fee must be a valid number.");
-            }
+            target.setFee(parseValidFee(body.get("fee")));
         }
 
+        // 3. Duration in minutes
         Object durVal = body.containsKey("durationMin") ? body.get("durationMin") : body.get("duration");
         if (durVal != null) {
-            try {
-                int duration = durVal instanceof Number n
-                        ? n.intValue()
-                        : Integer.parseInt(String.valueOf(durVal).trim());
-                if (duration <= 0) {
-                    throw new IllegalArgumentException("Service duration must be greater than 0 minutes.");
-                }
-                target.setDuration(duration);
-            } catch (NumberFormatException ex) {
-                throw new IllegalArgumentException("Service duration must be a valid whole number.");
-            }
+            target.setDuration(parseValidDuration(durVal));
         } else if (isCreate && target.getDuration() <= 0) {
             target.setDuration(30);
         }
 
+        // 4. Active / hidden status
         if (body.containsKey("active") && body.get("active") != null) {
             target.setActive(Boolean.parseBoolean(String.valueOf(body.get("active"))));
+        }
+    }
+
+    private BigDecimal parseValidFee(Object rawFee) {
+        try {
+            BigDecimal fee = new BigDecimal(String.valueOf(rawFee).trim());
+            if (fee.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Service fee cannot be negative.");
+            }
+            return fee;
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Service fee must be a valid number.");
+        }
+    }
+
+    private int parseValidDuration(Object rawDuration) {
+        try {
+            int duration = rawDuration instanceof Number n
+                    ? n.intValue()
+                    : Integer.parseInt(String.valueOf(rawDuration).trim());
+            if (duration <= 0) {
+                throw new IllegalArgumentException("Service duration must be greater than 0 minutes.");
+            }
+            return duration;
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Service duration must be a valid whole number.");
         }
     }
 

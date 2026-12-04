@@ -12,6 +12,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.temptech.clinicflow.service.AuthService;
 
+// ============================================================
+// OWNER   : Malig-on
+// FEATURE : Feature 1 - Patient Information (API Endpoints)
+//
+// Frontend connection: frontend/clinicflow/src/api/patientApi.js
+// Business logic     : AuthService.java (getPatientProfile, updatePatientProfile)
+// ============================================================
+
 @RestController
 @RequestMapping("/api/patients")
 public class PatientController {
@@ -22,11 +30,15 @@ public class PatientController {
         this.authService = authService;
     }
 
+    // GET /api/patients/profile?patientId=1
+    // Loads the logged-in patient's profile and medical details
     @GetMapping("/profile")
     public Map<String, Object> fetchProfile(@RequestParam(required = false) Integer patientId) {
         return authService.getPatientProfile(patientId);
     }
 
+    // PUT /api/patients/{patientId}
+    // Saves edits made on the Patient Profile page
     @PutMapping("/{patientId}")
     public Map<String, Object> saveProfile(
             @PathVariable Integer patientId,

@@ -1,11 +1,18 @@
 // ============================================================
 // OWNER   : Padilla
 // FEATURE : Feature 8 Queue Management
+//
+// Data flow:
+//   QueueManagementPage -> clinicFlowStore.queueAction()
+//                       -> queueApi.performQueueAction()
+//                       -> POST /api/queue/action (QueueController)
+//                       -> QueueService.performAction()
 // ============================================================
 
 import { useState } from "react";
 import { useClinicFlowStore } from "@/data/clinicFlowStore";
 
+// Card & badge colors per queue status
 const ENTRY_STYLES = {
   Serving: {
     badge: "bg-emerald-100 text-emerald-900",
@@ -33,23 +40,30 @@ const ENTRY_STYLES = {
   },
 };
 
+function canRecallEntry(status) {
+  return status !== "Serving" && status !== "Completed" && status !== "Cancelled";
+}
+
 export default function QueueManagementPage() {
   const { state, queueAction } = useClinicFlowStore();
   const [selectedDoctorId, setSelectedDoctorId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
 
+  // Step 1: Pick which doctor's queue is currently selected (defaults to the first doctor)
   const doctorQueues = state.queue.doctorQueues || [];
   const activeQueue =
     doctorQueues.find((q) => q.doctorId === selectedDoctorId) || doctorQueues[0] || null;
   const doctorId = activeQueue?.doctorId ?? null;
 
+  // Step 2: Filter queue entries belonging to the selected doctor
   const entries = state.queue.entries.filter((e) => e.doctorId === doctorId);
   const servingEntry = entries.find((e) => e.status === "Serving");
   const waitingCount = entries.filter((e) => e.status === "Waiting").length;
   const onHoldCount = entries.filter((e) => e.status === "On Hold").length;
   const completedCount = entries.filter((e) => e.status === "Completed").length;
 
+  // Step 3: Send CALL_NEXT, HOLD, SKIP, or RECALL to the backend
   const runQueueAction = async (action, entryId = null) => {
     setActionError("");
     setBusy(true);
@@ -64,6 +78,7 @@ export default function QueueManagementPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
+      {/* Doctor Queue Switcher Tabs */}
       {doctorQueues.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-2">
           {doctorQueues.map((q) => {
@@ -89,6 +104,7 @@ export default function QueueManagementPage() {
         </div>
       )}
 
+      {/* Now Serving Control Panel */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-6 text-white shadow-xl shadow-teal-950/15 sm:p-7">
         <div className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-teal-400/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 size-48 rounded-full bg-emerald-300/10 blur-2xl" />
@@ -134,6 +150,7 @@ export default function QueueManagementPage() {
               </p>
             </div>
 
+            {/* Action Buttons */}
             <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
@@ -170,6 +187,7 @@ export default function QueueManagementPage() {
         </div>
       )}
 
+      {/* Doctor Queue Entries List */}
       <section className="mt-6 rounded-2xl border border-teal-200/75 bg-white p-5 shadow-2xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-[#062b26]">Queue Entries &amp; Live Statuses</h2>
@@ -199,9 +217,7 @@ export default function QueueManagementPage() {
                     {entry.status}
                   </span>
 
-                  {entry.status !== "Serving" &&
-                    entry.status !== "Completed" &&
-                    entry.status !== "Cancelled" && (
+                  {canRecallEntry(entry.status) && (
                     <button
                       type="button"
                       disabled={busy}
@@ -215,6 +231,7 @@ export default function QueueManagementPage() {
               </div>
             );
           })}
+
           {entries.length === 0 && (
             <p className="rounded-xl border border-teal-100 bg-teal-50/40 py-8 text-center text-sm text-slate-500">
               No patients in this doctor&apos;s queue yet.

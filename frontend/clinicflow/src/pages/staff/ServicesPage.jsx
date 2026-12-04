@@ -1,6 +1,11 @@
 // ============================================================
 // OWNER   : Padilla
 // FEATURE : Feature 7 — Clinic Services & Doctors
+//
+// Data flow:
+//   - Clinic Services : clinicFlowStore (addService / updateService) -> serviceApi -> ClinicServiceController
+//   - Doctors         : clinicFlowStore (addDoctor / updateDoctor)   -> doctorApi  -> DoctorController
+//   - Assignments     : DoctorServicesBox -> doctorServiceApi        -> DoctorServiceController
 // ============================================================
 
 import { useState } from "react";
@@ -21,9 +26,9 @@ export default function ServicesPage() {
   const { state, addService, updateService, addDoctor, updateDoctor } = useClinicFlowStore();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // Read optional ?tab=services or ?tab=doctors from the URL
   const tabParam = searchParams.get("tab");
-  const activeTab =
-    tabParam === "services" || tabParam === "doctors" ? tabParam : "all";
+  const activeTab = tabParam === "services" || tabParam === "doctors" ? tabParam : "all";
 
   const setActiveTab = (nextTab) => {
     if (nextTab === "all") {
@@ -33,16 +38,12 @@ export default function ServicesPage() {
     }
   };
 
-  // Service state
-  const [newService, setNewService] = useState({
-    name: "",
-    fee: "",
-    durationMin: "20",
-  });
+  // Service form state
+  const [newService, setNewService] = useState({ name: "", fee: "", durationMin: "20" });
   const [serviceError, setServiceError] = useState("");
   const [busyServiceId, setBusyServiceId] = useState(null);
 
-  // Doctor state
+  // Doctor form & schedule-editing state
   const [doctorName, setDoctorName] = useState("");
   const [specialty, setSpecialty] = useState("");
   const [schedule, setSchedule] = useState(() => createDefaultSchedule());
@@ -53,6 +54,10 @@ export default function ServicesPage() {
 
   const activeServicesCount = state.services.filter((s) => s.active).length;
   const availableDoctorsCount = state.doctors.filter((d) => d.available).length;
+
+  // ------------------------------------------------------------
+  // SERVICE HANDLERS
+  // ------------------------------------------------------------
 
   const handleAddService = async (e) => {
     e.preventDefault();
@@ -80,6 +85,10 @@ export default function ServicesPage() {
       setBusyServiceId(null);
     }
   };
+
+  // ------------------------------------------------------------
+  // DOCTOR HANDLERS
+  // ------------------------------------------------------------
 
   const handleToggleDoctorAvailable = async (doc) => {
     setDoctorError("");
@@ -139,9 +148,15 @@ export default function ServicesPage() {
   const showServices = activeTab === "all" || activeTab === "services";
   const showDoctors = activeTab === "all" || activeTab === "doctors";
 
+  const tabs = [
+    { key: "all", label: "All", count: state.services.length + state.doctors.length },
+    { key: "services", label: "Clinic Services", count: state.services.length },
+    { key: "doctors", label: "Doctors & Schedules", count: state.doctors.length },
+  ];
+
   return (
     <div className="mx-auto max-w-6xl">
-      {/* Colored Unified Header Banner */}
+      {/* Header Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-6 text-white shadow-xl shadow-teal-950/15 sm:p-7">
         <div className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-teal-400/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 size-48 rounded-full bg-emerald-300/10 blur-2xl" />
@@ -155,7 +170,8 @@ export default function ServicesPage() {
               Services &amp; Doctors
             </h1>
             <p className="mt-1.5 text-xs text-teal-100/85 sm:text-sm">
-              Manage offered clinic services, consultation fees, physicians, and weekly schedules in one place.
+              Manage offered clinic services, consultation fees, physicians, and weekly schedules in
+              one place.
             </p>
           </div>
 
@@ -196,30 +212,26 @@ export default function ServicesPage() {
 
       {/* Section Switcher Pills */}
       <div className="mt-5 flex flex-wrap gap-2">
-        {[
-          ["all", "All", state.services.length + state.doctors.length],
-          ["services", "Clinic Services", state.services.length],
-          ["doctors", "Doctors & Schedules", state.doctors.length],
-        ].map(([key, label, count]) => {
-          const isActive = activeTab === key;
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.key;
           return (
             <button
-              key={key}
+              key={tab.key}
               type="button"
-              onClick={() => setActiveTab(key)}
+              onClick={() => setActiveTab(tab.key)}
               className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
                 isActive
                   ? "bg-[#052622] text-white shadow-xs"
                   : "border border-teal-200/80 bg-white text-slate-700 hover:border-teal-500 hover:bg-teal-50/60"
               }`}
             >
-              <span>{label}</span>
+              <span>{tab.label}</span>
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
                   isActive ? "bg-teal-400 text-[#052622]" : "bg-teal-50 text-teal-800"
                 }`}
               >
-                {count}
+                {tab.count}
               </span>
             </button>
           );
@@ -314,7 +326,7 @@ export default function ServicesPage() {
                   disabled={busyServiceId === "create"}
                   className="primary-button whitespace-nowrap px-5 py-2.5"
                 >
-                  {busyServiceId === "create" ? "Adding…" : "Add service"}
+                  {busyServiceId === "create" ? "Adding..." : "Add service"}
                 </button>
               </div>
             </form>

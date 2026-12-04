@@ -1,3 +1,12 @@
+// ============================================================
+// OWNER   : Padilla
+// FEATURE : Staff - Patient Directory
+//
+// Data flow:
+//   PatientsPage -> state.patients (loaded via patientApi.getStaffPatients()
+//                   -> GET /api/staff/patients -> StaffPatientController -> AuthService)
+// ============================================================
+
 import { useState } from "react";
 import { useClinicFlowStore } from "@/data/clinicFlowStore";
 
@@ -13,21 +22,20 @@ export default function PatientsPage() {
   const { state } = useClinicFlowStore();
   const [query, setQuery] = useState("");
 
-  const allPatients = state.patients;
-
-  const filtered = allPatients.filter((p) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
+  // Filter registered patients by name, email, or patient code (e.g. PAT-101)
+  const search = query.trim().toLowerCase();
+  const filteredPatients = state.patients.filter((patient) => {
+    if (!search) return true;
     return (
-      String(p.fullName || "").toLowerCase().includes(q) ||
-      String(p.email || "").toLowerCase().includes(q) ||
-      String(p.id || "").toLowerCase().includes(q)
+      String(patient.fullName || "").toLowerCase().includes(search) ||
+      String(patient.email || "").toLowerCase().includes(search) ||
+      String(patient.id || "").toLowerCase().includes(search)
     );
   });
 
   return (
     <div className="mx-auto max-w-6xl">
-      {/* Colored Header Banner with Integrated Search */}
+      {/* Header Banner with Search Input */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-6 text-white shadow-xl shadow-teal-950/15 sm:p-7">
         <div className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-teal-400/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 size-48 rounded-full bg-emerald-300/10 blur-2xl" />
@@ -42,7 +50,7 @@ export default function PatientsPage() {
                 Patient management
               </h1>
               <span className="rounded-full bg-teal-400 px-3 py-1 text-xs font-extrabold text-[#052622]">
-                {allPatients.length} registered
+                {state.patients.length} registered
               </span>
             </div>
             <p className="mt-1.5 text-xs text-teal-100/85 sm:text-sm">
@@ -60,6 +68,7 @@ export default function PatientsPage() {
         </div>
       </section>
 
+      {/* Patient Directory Table */}
       <div className="mt-6 overflow-x-auto rounded-2xl border border-teal-200/75 bg-white shadow-2xs">
         <table className="data-table">
           <thead>
@@ -72,7 +81,7 @@ export default function PatientsPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((patient) => {
+            {filteredPatients.map((patient) => {
               const badgeClasses =
                 QUEUE_STATUS_STYLES[patient.queueStatus] || "bg-slate-100 text-slate-600";
               return (
@@ -94,7 +103,7 @@ export default function PatientsPage() {
                 </tr>
               );
             })}
-            {filtered.length === 0 && (
+            {filteredPatients.length === 0 && (
               <tr>
                 <td colSpan={5} className="py-10 text-center text-slate-400">
                   No patients match your search.

@@ -1,6 +1,7 @@
 package com.temptech.clinicflow.service;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +26,10 @@ import com.temptech.clinicflow.repository.UserRepository;
 
 // ============================================================
 // OWNER   : Malig-on
-// FEATURE : Auth & Patient Profile
+// FEATURE : Auth, Staff Accounts & Feature 1 (Patient Profile)
+//
+// Used by : AuthController, PatientController,
+//           StaffPatientController, StaffAccountController
 // ============================================================
 
 @Service
@@ -59,10 +63,16 @@ public class AuthService {
         this.staffAccessCode = staffAccessCode;
     }
 
+    // ========================================================
+    // AUTHENTICATION (REGISTER & LOGIN)
+    // ========================================================
+
     @Transactional
     public Map<String, Object> register(Map<String, String> req) {
+        // Step 1: Create the base user account with role "patient"
         User user = createUser(req, "patient");
 
+        // Step 2: Create the matching patient medical profile
         Patient patient = new Patient();
         patient.setUser(user);
         patient.setBloodType("Unknown");
@@ -73,18 +83,102 @@ public class AuthService {
 
     @Transactional
     public Map<String, Object> registerStaff(Map<String, String> req) {
+        // Step 1: Verify the secret clinic staff access code
         String accessCode = RequestSupport.trimOrEmpty(req, "accessCode");
         if (accessCode.isEmpty() || !accessCode.equals(staffAccessCode)) {
             throw new IllegalArgumentException("Invalid clinic staff access code.");
         }
+
+        // Step 2: Create the staff user and staff record
         Staff staff = createStaffInternal(req);
         return toAuthDto(staff.getUser(), null, staff);
     }
 
+    public Map<String, Object> login(Map<String, String> req) {
+        String email = RequestSupport.trimOrEmpty(req, "email");
+        String password = RequestSupport.rawOrEmpty(req, "password");
+        String expectedRole = RequestSupport.trimOrEmpty(req, "role").toLowerCase();
+        if (expectedRole.isEmpty()) {
+            expectedRole = "patient";
+        }
+
+        // Step 1: Find user by email
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null) {
+            throw new IllegalArgumentException("Incorrect email or password.");
+        }
+
+        // Step 2: Check password, account active status, and role
+        if (!passwordEncoder.matches(password, user.getPassword())) {
+            throw new IllegalArgumentException("Incorrect email or password.");
+        }
+        if (!user.isActive()) {
+            throw new IllegalArgumentException(
+                    "This account has been deactivated. Please contact clinic administration."
+            );
+        }
+        if (!user.getRole().equalsIgnoreCase(expectedRole)) {
+            throw new IllegalArgumentException("This account does not have " + expectedRole + " access.");
+        }
+
+        // Step 3: Load linked patient or staff record and return session data
+        Patient patient = patientRepository.findByUser_UserId(user.getUserId()).orElse(null);
+        Staff staff = staffRepository.findByUser_UserId(user.getUserId()).orElse(null);
+        return toAuthDto(user, patient, staff);
+    }
+
+    @Transactional
+    public Map<String, Object> changePassword(Map<String, Object> req) {
+        Integer userId = RequestSupport.parseIntOrNull(req != null ? req.get("userId") : null);
+        String email = RequestSupport.trimOrEmpty(req, "email");
+        String currentPassword = RequestSupport.rawOrEmpty(req, "currentPassword");
+        String newPassword = RequestSupport.rawOrEmpty(req, "newPassword");
+
+        User user = null;
+        if (userId != null) {
+            user = userRepository.findById(userId).orElse(null);
+        } else if (!email.isEmpty()) {
+            user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        }
+
+        if (user == null) {
+            throw new NotFoundException("Account not found.");
+        }
+        if (!user.isActive()) {
+            throw new IllegalArgumentException(
+                    "This account has been deactivated. Please contact clinic administration."
+            );
+        }
+        if (currentPassword.isEmpty() || !passwordEncoder.matches(currentPassword, user.getPassword())) {
+            throw new IllegalArgumentException("Current password is incorrect.");
+        }
+        if (newPassword.length() < 8) {
+            throw new IllegalArgumentException("New password must be at least 8 characters long.");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPassword())) {
+            throw new IllegalArgumentException("New password must be different from your current password.");
+        }
+
+        user.setPassword(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("ok", true);
+        res.put("message", "Password updated successfully.");
+        return res;
+    }
+
+    // ========================================================
+    // STAFF ACCOUNT MANAGEMENT
+    // ========================================================
+
     public List<Map<String, Object>> getAllStaffAccounts() {
-        return staffRepository.findAll().stream()
-                .map(this::toStaffDto)
-                .toList();
+        List<Staff> staffList = staffRepository.findAll();
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Staff staff : staffList) {
+            result.add(toStaffDto(staff));
+        }
+        return result;
     }
 
     @Transactional
@@ -95,17 +189,20 @@ public class AuthService {
 
     @Transactional
     public Map<String, Object> updateStaffStatus(Integer staffId, boolean active, Integer actingUserId) {
-        Staff staff = staffRepository.findById(staffId)
-                .orElseThrow(() -> new NotFoundException("Staff account not found: " + staffId));
+        Staff staff = staffRepository.findById(staffId).orElse(null);
+        if (staff == null) {
+            throw new NotFoundException("Staff account not found: " + staffId);
+        }
         User user = staff.getUser();
 
+        // Prevent staff from locking themselves out
         if (!active && actingUserId != null && actingUserId.equals(user.getUserId())) {
             throw new IllegalArgumentException("You cannot deactivate your own staff account.");
         }
+
+        // Prevent deactivating the very last active staff account
         if (!active && user.isActive()) {
-            long activeStaffCount = staffRepository.findAll().stream()
-                    .filter(s -> s.getUser() != null && s.getUser().isActive())
-                    .count();
+            int activeStaffCount = countActiveStaffAccounts();
             if (activeStaffCount <= 1) {
                 throw new IllegalArgumentException("Cannot deactivate the last active staff account.");
             }
@@ -114,6 +211,16 @@ public class AuthService {
         user.setActive(active);
         userRepository.save(user);
         return toStaffDto(staff);
+    }
+
+    private int countActiveStaffAccounts() {
+        int count = 0;
+        for (Staff staff : staffRepository.findAll()) {
+            if (staff.getUser() != null && staff.getUser().isActive()) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private Staff createStaffInternal(Map<String, String> req) {
@@ -131,7 +238,9 @@ public class AuthService {
         String password = RequestSupport.rawOrEmpty(req, "password");
 
         if (name.isEmpty() || !isValidEmail(email) || password.length() < 8) {
-            throw new IllegalArgumentException("Name, valid email, and a password of at least 8 characters are required.");
+            throw new IllegalArgumentException(
+                    "Name, valid email, and a password of at least 8 characters are required."
+            );
         }
         if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new IllegalArgumentException("An account with this email already exists.");
@@ -147,31 +256,9 @@ public class AuthService {
         return userRepository.save(user);
     }
 
-    public Map<String, Object> login(Map<String, String> req) {
-        String email = RequestSupport.trimOrEmpty(req, "email");
-        String password = RequestSupport.rawOrEmpty(req, "password");
-        String expectedRole = RequestSupport.trimOrEmpty(req, "role").toLowerCase();
-        if (expectedRole.isEmpty()) {
-            expectedRole = "patient";
-        }
-
-        User user = userRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new IllegalArgumentException("Incorrect email or password."));
-
-        if (!passwordEncoder.matches(password, user.getPassword())) {
-            throw new IllegalArgumentException("Incorrect email or password.");
-        }
-        if (!user.isActive()) {
-            throw new IllegalArgumentException("This account has been deactivated. Please contact clinic administration.");
-        }
-        if (!user.getRole().equalsIgnoreCase(expectedRole)) {
-            throw new IllegalArgumentException("This account does not have " + expectedRole + " access.");
-        }
-
-        Patient patient = patientRepository.findByUser_UserId(user.getUserId()).orElse(null);
-        Staff staff = staffRepository.findByUser_UserId(user.getUserId()).orElse(null);
-        return toAuthDto(user, patient, staff);
-    }
+    // ========================================================
+    // FEATURE 1: PATIENT PROFILE & STAFF PATIENT LIST
+    // ========================================================
 
     public Map<String, Object> getPatientProfile(Integer patientId) {
         Patient patient = resolvePatient(patientId);
@@ -180,9 +267,11 @@ public class AuthService {
 
     @Transactional
     public Map<String, Object> updatePatientProfile(Integer patientId, Map<String, String> req) {
+        // Step 1: Load the patient and linked user account
         Patient patient = resolvePatient(patientId);
         User user = patient.getUser();
 
+        // Step 2: Update User fields (name, email, phone)
         String fullName = RequestSupport.trimOrEmpty(req, "fullName");
         if (!fullName.isEmpty()) {
             user.setName(fullName);
@@ -193,7 +282,8 @@ public class AuthService {
             if (!isValidEmail(rawEmail)) {
                 throw new IllegalArgumentException("Please enter a valid email address.");
             }
-            if (!rawEmail.equalsIgnoreCase(user.getEmail()) && userRepository.existsByEmailIgnoreCase(rawEmail)) {
+            boolean emailChanged = !rawEmail.equalsIgnoreCase(user.getEmail());
+            if (emailChanged && userRepository.existsByEmailIgnoreCase(rawEmail)) {
                 throw new IllegalArgumentException("That email address is already in use.");
             }
             user.setEmail(rawEmail);
@@ -204,9 +294,14 @@ public class AuthService {
         }
         userRepository.save(user);
 
+        // Step 3: Update Patient medical profile fields
         if (req != null && req.containsKey("dateOfBirth")) {
             String dob = RequestSupport.trimOrEmpty(req, "dateOfBirth");
-            patient.setDateOfBirth(dob.isEmpty() ? null : LocalDate.parse(dob));
+            if (dob.isEmpty()) {
+                patient.setDateOfBirth(null);
+            } else {
+                patient.setDateOfBirth(LocalDate.parse(dob));
+            }
         }
         if (req != null && req.containsKey("sex")) {
             patient.setGender(RequestSupport.trimOrEmpty(req, "sex"));
@@ -228,40 +323,70 @@ public class AuthService {
             patient.setMedicalNotes(RequestSupport.trimOrEmpty(req, "medicalNotes"));
         }
 
+        // Step 4: Save and return the updated profile JSON
         patient = patientRepository.save(patient);
         return toPatientDto(patient);
     }
+
+    public List<Map<String, Object>> getAllPatientsForStaff() {
+        List<QueueEntry> allEntries = queueEntryRepository.findAllByOrderByQueueEntryIdAsc();
+        List<Patient> patients = patientRepository.findAll();
+        List<Map<String, Object>> result = new ArrayList<>();
+
+        for (Patient patient : patients) {
+            Map<String, Object> dto = toPatientDto(patient);
+
+            // Find the patient's most recent booked service
+            List<Appointment> apts = appointmentRepository
+                    .findByPatient_PatientIdOrderByAppointmentIdDesc(patient.getPatientId());
+            String lastService = "—";
+            if (!apts.isEmpty() && apts.get(0).getResolvedService() != null) {
+                lastService = apts.get(0).getResolvedService().getServiceName();
+            }
+
+            // Find the patient's latest queue status (default "Registered" if none yet)
+            String queueStatus = "Registered";
+            for (QueueEntry entry : allEntries) {
+                Integer entryPatientId = entry.getAppointment().getPatient().getPatientId();
+                if (patient.getPatientId().equals(entryPatientId)) {
+                    queueStatus = entry.getStatus();
+                }
+            }
+
+            dto.put("lastService", lastService);
+            dto.put("queueStatus", queueStatus);
+            result.add(dto);
+        }
+
+        return result;
+    }
+
+    public Patient resolvePatient(Integer patientId) {
+        if (patientId != null) {
+            Patient found = patientRepository.findById(patientId).orElse(null);
+            if (found == null) {
+                throw new NotFoundException("Patient not found: " + patientId);
+            }
+            return found;
+        }
+
+        List<Patient> allPatients = patientRepository.findAll();
+        if (allPatients.isEmpty()) {
+            throw new NotFoundException("No patient record exists.");
+        }
+        return allPatients.get(0);
+    }
+
+    // ========================================================
+    // HELPER METHODS & JSON BUILDERS (DTOs)
+    // ========================================================
 
     private boolean isValidEmail(String email) {
         return email != null && EMAIL_PATTERN.matcher(email).matches();
     }
 
-    public List<Map<String, Object>> getAllPatientsForStaff() {
-        List<QueueEntry> entries = queueEntryRepository.findAllByOrderByQueueEntryIdAsc();
-        return patientRepository.findAll().stream().map(patient -> {
-            Map<String, Object> dto = toPatientDto(patient);
-            List<Appointment> apts = appointmentRepository.findByPatient_PatientIdOrderByAppointmentIdDesc(patient.getPatientId());
-            String lastService = apts.isEmpty() || apts.get(0).getResolvedService() == null
-                    ? "—"
-                    : apts.get(0).getResolvedService().getServiceName();
-            String queueStatus = entries.stream()
-                    .filter(e -> e.getAppointment().getPatient().getPatientId().equals(patient.getPatientId()))
-                    .reduce((first, second) -> second)
-                    .map(QueueEntry::getStatus)
-                    .orElse("Registered");
-            dto.put("lastService", lastService);
-            dto.put("queueStatus", queueStatus);
-            return dto;
-        }).toList();
-    }
-
-    public Patient resolvePatient(Integer patientId) {
-        if (patientId != null) {
-            return patientRepository.findById(patientId)
-                    .orElseThrow(() -> new NotFoundException("Patient not found: " + patientId));
-        }
-        return patientRepository.findAll().stream().findFirst()
-                .orElseThrow(() -> new NotFoundException("No patient record exists."));
+    private String emptyIfNull(String value) {
+        return value != null ? value : "";
     }
 
     private Map<String, Object> toAuthDto(User user, Patient patient, Staff staff) {
@@ -272,7 +397,7 @@ public class AuthService {
         map.put("staffId", staff != null ? staff.getStaffId() : null);
         map.put("name", user.getName());
         map.put("email", user.getEmail());
-        map.put("contactNumber", user.getContactNumber() != null ? user.getContactNumber() : "");
+        map.put("contactNumber", emptyIfNull(user.getContactNumber()));
         map.put("role", user.getRole());
         return map;
     }
@@ -283,9 +408,9 @@ public class AuthService {
         map.put("id", "STF-" + (100 + staff.getStaffId()));
         map.put("staffId", staff.getStaffId());
         map.put("userId", u.getUserId());
-        map.put("name", u.getName() != null ? u.getName() : "");
-        map.put("email", u.getEmail() != null ? u.getEmail() : "");
-        map.put("contactNumber", u.getContactNumber() != null ? u.getContactNumber() : "");
+        map.put("name", emptyIfNull(u.getName()));
+        map.put("email", emptyIfNull(u.getEmail()));
+        map.put("contactNumber", emptyIfNull(u.getContactNumber()));
         map.put("role", u.getRole());
         map.put("active", u.isActive());
         return map;
@@ -296,16 +421,16 @@ public class AuthService {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", "PAT-" + (100 + patient.getPatientId()));
         map.put("patientId", patient.getPatientId());
-        map.put("fullName", u.getName() != null ? u.getName() : "");
-        map.put("email", u.getEmail() != null ? u.getEmail() : "");
-        map.put("phone", u.getContactNumber() != null ? u.getContactNumber() : "");
+        map.put("fullName", emptyIfNull(u.getName()));
+        map.put("email", emptyIfNull(u.getEmail()));
+        map.put("phone", emptyIfNull(u.getContactNumber()));
         map.put("dateOfBirth", patient.getDateOfBirth() != null ? patient.getDateOfBirth().toString() : "");
-        map.put("sex", patient.getGender() != null ? patient.getGender() : "");
+        map.put("sex", emptyIfNull(patient.getGender()));
         map.put("bloodType", patient.getBloodType() != null ? patient.getBloodType() : "Unknown");
-        map.put("address", patient.getAddress() != null ? patient.getAddress() : "");
-        map.put("allergies", patient.getAllergies() != null ? patient.getAllergies() : "");
-        map.put("emergencyContact", patient.getEmergencyContact() != null ? patient.getEmergencyContact() : "");
-        map.put("medicalNotes", patient.getMedicalNotes() != null ? patient.getMedicalNotes() : "");
+        map.put("address", emptyIfNull(patient.getAddress()));
+        map.put("allergies", emptyIfNull(patient.getAllergies()));
+        map.put("emergencyContact", emptyIfNull(patient.getEmergencyContact()));
+        map.put("medicalNotes", emptyIfNull(patient.getMedicalNotes()));
         return map;
     }
 }

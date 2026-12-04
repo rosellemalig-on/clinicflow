@@ -25,6 +25,9 @@ public class Doctor {
 
     private String schedule;
 
+    @Column(name = "schedule_dates", length = 1000)
+    private String scheduleDates;
+
     @Column(name = "is_available", nullable = false)
     private boolean available = true;
 
@@ -68,6 +71,14 @@ public class Doctor {
 
     public void setSchedule(String schedule) {
         this.schedule = schedule;
+    }
+
+    public String getScheduleDates() {
+        return scheduleDates;
+    }
+
+    public void setScheduleDates(String scheduleDates) {
+        this.scheduleDates = scheduleDates;
     }
 
     public boolean isAvailable() {

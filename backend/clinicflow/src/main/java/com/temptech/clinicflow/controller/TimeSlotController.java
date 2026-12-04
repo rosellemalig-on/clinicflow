@@ -11,6 +11,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.temptech.clinicflow.service.AppointmentService;
 
+// ============================================================
+// OWNER   : Malig-on
+// FEATURE : Feature 2 - Available Time Slots (API Endpoint)
+//
+// Frontend connection: frontend/clinicflow/src/api/appointmentApi.js (getSlotsByDate)
+// Business logic     : AppointmentService.java (getSlotsForDate)
+// ============================================================
+
 @RestController
 @RequestMapping("/api/slots")
 public class TimeSlotController {
@@ -21,9 +29,16 @@ public class TimeSlotController {
         this.appointmentService = appointmentService;
     }
 
+    // GET /api/slots?date=2026-12-03
+    // Returns all time slots for the selected date (creates default slots if none exist yet)
     @GetMapping
     public List<Map<String, Object>> getSlots(@RequestParam(required = false) String date) {
-        LocalDate target = (date == null || date.isBlank()) ? LocalDate.now() : LocalDate.parse(date.trim());
-        return appointmentService.getSlotsForDate(target);
+        LocalDate targetDate;
+        if (date == null || date.isBlank()) {
+            targetDate = LocalDate.now();
+        } else {
+            targetDate = LocalDate.parse(date.trim());
+        }
+        return appointmentService.getSlotsForDate(targetDate);
     }
 }

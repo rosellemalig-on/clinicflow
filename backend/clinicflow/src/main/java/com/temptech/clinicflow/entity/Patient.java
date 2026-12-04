@@ -1,5 +1,6 @@
 package com.temptech.clinicflow.entity;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 import jakarta.persistence.Column;
@@ -39,6 +40,13 @@ public class Patient {
 
     @Column(length = 1000)
     private String medicalNotes;
+
+    // Simulated Clinic Wallet fields (used to compare balance & verify PIN before payment)
+    @Column(precision = 10, scale = 2)
+    private BigDecimal walletBalance = BigDecimal.valueOf(1000.00);
+
+    @Column(length = 10)
+    private String walletPin = "1234";
 
     public Patient() {}
 
@@ -112,5 +120,21 @@ public class Patient {
 
     public void setMedicalNotes(String medicalNotes) {
         this.medicalNotes = medicalNotes;
+    }
+
+    public BigDecimal getWalletBalance() {
+        return walletBalance;
+    }
+
+    public void setWalletBalance(BigDecimal walletBalance) {
+        this.walletBalance = walletBalance;
+    }
+
+    public String getWalletPin() {
+        return walletPin;
+    }
+
+    public void setWalletPin(String walletPin) {
+        this.walletPin = walletPin;
     }
 }

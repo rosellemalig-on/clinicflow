@@ -1,6 +1,12 @@
 // ============================================================
 // OWNER   : Lepon
 // FEATURE : Feature 4 Notifications
+//
+// Data flow:
+//   NotificationsPage -> clinicFlowStore (markNotificationRead / markAllNotificationsRead)
+//                     -> notificationApi.js
+//                     -> /api/notifications (NotificationController)
+//                     -> NotificationService.java
 // ============================================================
 
 import { useEffect, useState } from "react";
@@ -11,6 +17,14 @@ import {
   setNotificationSoundEnabled,
 } from "@/utils/notificationSound";
 
+const FILTER_TABS = [
+  { key: "all", label: "All" },
+  { key: "approaching", label: "Turn Approaching" },
+  { key: "next", label: "Next in Line" },
+  { key: "update", label: "Appointment Updates" },
+];
+
+// Visual badge & card styling for each notification category
 const TYPE_STYLES = {
   approaching: {
     label: "Turn Approaching",
@@ -38,6 +52,15 @@ const TYPE_STYLES = {
   },
 };
 
+const EXPIRED_STYLE = {
+  label: "Past Queue Alert",
+  badge: "bg-slate-100 text-slate-600",
+  stripe: "border-l-slate-400",
+  unreadCard: "border-slate-200/80 bg-slate-50/70",
+  readCard: "border-slate-200/80 bg-white",
+  dot: "bg-slate-400",
+};
+
 export default function NotificationsPage() {
   const { state, markNotificationRead, markAllNotificationsRead } = useClinicFlowStore();
   const [filter, setFilter] = useState("all");
@@ -45,31 +68,35 @@ export default function NotificationsPage() {
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState(null);
 
+  // Keep the sound toggle synced if changed from another part of the app
   useEffect(() => {
-    const syncPref = (event) => {
+    const syncSoundPreference = (event) => {
       if (typeof event.detail === "boolean") {
         setSoundEnabled(event.detail);
       } else {
         setSoundEnabled(isNotificationSoundEnabled());
       }
     };
-    window.addEventListener("clinicflow:sound-pref", syncPref);
-    return () => window.removeEventListener("clinicflow:sound-pref", syncPref);
+    window.addEventListener("clinicflow:sound-pref", syncSoundPreference);
+    return () => window.removeEventListener("clinicflow:sound-pref", syncSoundPreference);
   }, []);
 
+  // Toggle live chime alerts on/off
   const handleToggleSound = () => {
-    const next = !soundEnabled;
-    setSoundEnabled(next);
-    setNotificationSoundEnabled(next);
-    if (next) {
+    const nextValue = !soundEnabled;
+    setSoundEnabled(nextValue);
+    setNotificationSoundEnabled(nextValue);
+    if (nextValue) {
       playNotificationSound("update", { force: true });
     }
   };
 
+  // Play a sample notification sound
   const handleTestSound = () => {
     playNotificationSound("next", { force: true });
   };
 
+  // Mark one notification as read via the backend
   const handleMarkRead = async (id) => {
     setActionError("");
     setBusyId(id);
@@ -82,6 +109,7 @@ export default function NotificationsPage() {
     }
   };
 
+  // Mark every unread notification as read via the backend
   const handleMarkAllRead = async () => {
     setActionError("");
     setBusyId("all");
@@ -94,8 +122,9 @@ export default function NotificationsPage() {
     }
   };
 
+  // Compute counts and visible list for the active filter tab
   const unreadCount = state.notifications.filter((n) => !n.read).length;
-  const filtered = state.notifications.filter((n) =>
+  const visibleNotifications = state.notifications.filter((n) =>
     filter === "all" ? true : n.type === filter,
   );
 
@@ -108,7 +137,7 @@ export default function NotificationsPage() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      {/* Colored Notifications Header Banner */}
+      {/* Notifications Header Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-6 text-white shadow-xl shadow-teal-950/15 sm:p-7">
         <div className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-teal-400/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 size-48 rounded-full bg-emerald-300/10 blur-2xl" />
@@ -164,7 +193,7 @@ export default function NotificationsPage() {
               disabled={unreadCount === 0 || busyId === "all"}
               className="rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {busyId === "all" ? "Marking…" : "Mark all read"}
+              {busyId === "all" ? "Marking..." : "Mark all read"}
             </button>
           </div>
         </div>
@@ -176,33 +205,28 @@ export default function NotificationsPage() {
         </div>
       )}
 
-      {/* Filter Bar */}
+      {/* Category Filter Tabs */}
       <div className="mt-5 flex flex-wrap gap-2">
-        {[
-          ["all", "All"],
-          ["approaching", "Turn Approaching"],
-          ["next", "Next in Line"],
-          ["update", "Appointment Updates"],
-        ].map(([key, label]) => {
-          const isActive = filter === key;
+        {FILTER_TABS.map((tab) => {
+          const isActive = filter === tab.key;
           return (
             <button
-              key={key}
+              key={tab.key}
               type="button"
-              onClick={() => setFilter(key)}
+              onClick={() => setFilter(tab.key)}
               className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 isActive
                   ? "bg-[#052622] text-white shadow-xs"
                   : "border border-teal-200/80 bg-white text-slate-700 hover:border-teal-500 hover:bg-teal-50/60"
               }`}
             >
-              <span>{label}</span>
+              <span>{tab.label}</span>
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
                   isActive ? "bg-teal-400 text-[#052622]" : "bg-teal-50 text-teal-800"
                 }`}
               >
-                {filterCounts[key]}
+                {filterCounts[tab.key]}
               </span>
             </button>
           );
@@ -211,8 +235,10 @@ export default function NotificationsPage() {
 
       {/* Notification Cards */}
       <div className="mt-5 space-y-3">
-        {filtered.map((item) => {
-          const style = TYPE_STYLES[item.type] || TYPE_STYLES.update;
+        {visibleNotifications.map((item) => {
+          const style = item.expired
+            ? EXPIRED_STYLE
+            : TYPE_STYLES[item.type] || TYPE_STYLES.update;
           return (
             <div
               key={item.id}
@@ -246,14 +272,14 @@ export default function NotificationsPage() {
                   onClick={() => handleMarkRead(item.id)}
                   className="self-start whitespace-nowrap rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-800 disabled:opacity-60"
                 >
-                  {busyId === item.id ? "Saving…" : "Mark read"}
+                  {busyId === item.id ? "Saving..." : "Mark read"}
                 </button>
               )}
             </div>
           );
         })}
 
-        {filtered.length === 0 && (
+        {visibleNotifications.length === 0 && (
           <div className="rounded-2xl border border-teal-200/70 bg-gradient-to-b from-white to-teal-50/40 py-12 text-center text-sm text-slate-500">
             No notifications in this category.
           </div>

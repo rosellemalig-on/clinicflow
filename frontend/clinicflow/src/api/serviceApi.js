@@ -1,10 +1,23 @@
 // ============================================================
 // OWNER   : Padilla
-// FEATURE : Services
+// FEATURE : Feature 7 - Clinic Services (API Calls)
+//
+// Backend connection:
+//   - GET  /api/services      -> ClinicServiceController.listAll
+//   - POST /api/services      -> ClinicServiceController.create
+//   - PUT  /api/services/{id} -> ClinicServiceController.update
 // ============================================================
 
 import api from "./api";
 
-export const getServices = () => api.get("/services");
-export const createService = (payload) => api.post("/services", payload);
-export const updateService = (serviceId, payload) => api.put(`/services/${serviceId}`, payload);
+export function getServices() {
+  return api.get("/services");
+}
+
+export function createService(payload) {
+  return api.post("/services", payload);
+}
+
+export function updateService(serviceId, payload) {
+  return api.put(`/services/${serviceId}`, payload);
+}

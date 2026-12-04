@@ -1,12 +1,22 @@
+// ============================================================
+// AUTH SESSION STORAGE SERVICE
+//
+// Saves the logged-in user object in browser localStorage and
+// fires a "clinicflow:session" event so AuthContext and
+// clinicFlowStore refresh automatically on login/logout.
+// ============================================================
+
 import * as authApi from "@/api/authApi";
 
 const SESSION_KEY = "clinicflow_session_user_v2";
 
-function notifySessionChange() {
+function saveSession(user) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(user));
   window.dispatchEvent(new Event("clinicflow:session"));
 }
 
 export const authService = {
+  // Returns the currently logged-in user from localStorage (or null if logged out)
   currentUser() {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
@@ -18,8 +28,7 @@ export const authService = {
 
   async login(email, password, role) {
     const user = await authApi.login({ email, password, role });
-    localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-    notifySessionChange();
+    saveSession(user);
     return user;
   },
 
@@ -30,8 +39,7 @@ export const authService = {
       contactNumber: data.contactNumber,
       password: data.password,
     });
-    localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-    notifySessionChange();
+    saveSession(user);
     return user;
   },
 
@@ -43,22 +51,21 @@ export const authService = {
       password: data.password,
       accessCode: data.accessCode,
     });
-    localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-    notifySessionChange();
+    saveSession(user);
     return user;
   },
 
+  // Updates cached name/email/phone after the patient edits their Profile page
   updateSessionUser(partial) {
     const current = this.currentUser();
     if (!current) return null;
     const updated = { ...current, ...partial };
-    localStorage.setItem(SESSION_KEY, JSON.stringify(updated));
-    notifySessionChange();
+    saveSession(updated);
     return updated;
   },
 
   logout() {
     localStorage.removeItem(SESSION_KEY);
-    notifySessionChange();
+    window.dispatchEvent(new Event("clinicflow:session"));
   },
 };

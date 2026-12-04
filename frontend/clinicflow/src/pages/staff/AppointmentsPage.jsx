@@ -1,7 +1,29 @@
+// ============================================================
+// OWNER   : Padilla
+// FEATURE : Staff - Appointments & Payment Verification
+//
+// Data flow:
+//   - Update status : clinicFlowStore.updateAppointmentStatus() -> PATCH /api/appointments/{id}/status
+//   - Verify payment: clinicFlowStore.confirmPayment(..., "staff") -> POST /api/payments/{id}/confirm
+// ============================================================
+
 import { useState } from "react";
 import { useClinicFlowStore } from "@/data/clinicFlowStore";
 
 const TABS = ["All", "Confirmed", "Completed", "Cancelled"];
+
+function getPaymentBadgeClasses(status) {
+  if (status === "Paid") return "bg-emerald-100 text-emerald-800";
+  if (status === "For Verification") return "bg-sky-100 text-sky-800";
+  return "bg-amber-100 text-amber-800";
+}
+
+function getAppointmentBadgeClasses(status) {
+  if (status === "Confirmed") return "bg-emerald-100 text-emerald-800";
+  if (status === "Completed") return "bg-teal-100 text-teal-800";
+  if (status === "Cancelled") return "bg-rose-100 text-rose-700";
+  return "bg-slate-100 text-slate-600";
+}
 
 export default function AppointmentsPage() {
   const { state, updateAppointmentStatus, confirmPayment } = useClinicFlowStore();
@@ -9,11 +31,12 @@ export default function AppointmentsPage() {
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState("");
 
-  const runRowAction = async (id, fn) => {
+  // Shared helper that locks one row while its API request is running
+  const runRowAction = async (id, actionFn) => {
     setActionError("");
     setBusyId(id);
     try {
-      await fn();
+      await actionFn();
     } catch (err) {
       setActionError(err.message || "Unable to update appointment.");
     } finally {
@@ -21,7 +44,8 @@ export default function AppointmentsPage() {
     }
   };
 
-  const filtered = state.appointments.filter((apt) =>
+  // Filter rows and compute header summary counts
+  const filteredAppointments = state.appointments.filter((apt) =>
     filter === "All" ? true : apt.status === filter,
   );
 
@@ -35,9 +59,18 @@ export default function AppointmentsPage() {
     (a) => a.paymentStatus === "For Verification",
   ).length;
 
+  // Staff clicks "Verify & Mark Paid" or "Confirm Cash"
+  const handleVerifyPayment = (apt) => {
+    const method =
+      apt.paymentMethod && apt.paymentMethod !== "Unselected"
+        ? apt.paymentMethod
+        : "Cash at Clinic";
+    return confirmPayment(apt.id, method, apt.paymentReference || "", "staff");
+  };
+
   return (
     <div className="mx-auto max-w-6xl">
-      {/* Colored Appointments Header Banner */}
+      {/* Header Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#052622] via-[#073630] to-[#0d544b] p-6 text-white shadow-xl shadow-teal-950/15 sm:p-7">
         <div className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-teal-400/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 size-48 rounded-full bg-emerald-300/10 blur-2xl" />
@@ -51,7 +84,8 @@ export default function AppointmentsPage() {
               Appointments
             </h1>
             <p className="mt-1.5 max-w-2xl text-xs text-teal-100/85 sm:text-sm">
-              Track bookings, verify submitted payment reference numbers, confirm cash payments, and complete consultations.
+              Track bookings, verify submitted payment references (Wallet, GCash, Maya, Card),
+              confirm cash payments, and complete consultations.
             </p>
           </div>
 
@@ -112,6 +146,7 @@ export default function AppointmentsPage() {
         </div>
       )}
 
+      {/* Appointments Table */}
       <div className="mt-5 overflow-x-auto rounded-2xl border border-teal-200/75 bg-white shadow-2xs">
         <table className="data-table">
           <thead>
@@ -126,7 +161,7 @@ export default function AppointmentsPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((apt) => {
+            {filteredAppointments.map((apt) => {
               const isPaid = apt.paymentStatus === "Paid";
               const isVerifying = apt.paymentStatus === "For Verification";
               return (
@@ -148,14 +183,26 @@ export default function AppointmentsPage() {
                   </td>
                   <td>
                     <span
-                      className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                        isPaid
-                          ? "bg-emerald-100 text-emerald-800"
-                          : isVerifying
-                            ? "bg-sky-100 text-sky-800"
-                            : "bg-amber-100 text-amber-800"
-                      }`}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${getPaymentBadgeClasses(
+                        apt.paymentStatus,
+                      )}`}
                     >
+                      {isPaid && (
+                        <svg
+                          viewBox="0 0 20 20"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          className="size-3.5"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M4.5 10.5 8.2 14.2 15.5 6.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      )}
                       {apt.paymentStatus}
                     </span>
                     <div className="mt-1 text-xs text-slate-600">
@@ -171,16 +218,26 @@ export default function AppointmentsPage() {
                   </td>
                   <td>
                     <span
-                      className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${
-                        apt.status === "Confirmed"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : apt.status === "Completed"
-                            ? "bg-teal-100 text-teal-800"
-                            : apt.status === "Cancelled"
-                              ? "bg-rose-100 text-rose-700"
-                              : "bg-slate-100 text-slate-600"
-                      }`}
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${getAppointmentBadgeClasses(
+                        apt.status,
+                      )}`}
                     >
+                      {apt.status === "Completed" && (
+                        <svg
+                          viewBox="0 0 20 20"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          className="size-3.5"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M4.5 10.5 8.2 14.2 15.5 6.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      )}
                       {apt.status}
                     </span>
                   </td>
@@ -190,18 +247,7 @@ export default function AppointmentsPage() {
                         <button
                           type="button"
                           disabled={busyId === apt.id}
-                          onClick={() =>
-                            runRowAction(apt.id, () =>
-                              confirmPayment(
-                                apt.id,
-                                apt.paymentMethod && apt.paymentMethod !== "Unselected"
-                                  ? apt.paymentMethod
-                                  : "Cash at Clinic",
-                                apt.paymentReference || "",
-                                "staff",
-                              ),
-                            )
-                          }
+                          onClick={() => runRowAction(apt.id, () => handleVerifyPayment(apt))}
                           className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition disabled:opacity-60 ${
                             isVerifying
                               ? "border-teal-700 bg-teal-700 text-white hover:bg-teal-800"
@@ -240,7 +286,7 @@ export default function AppointmentsPage() {
                 </tr>
               );
             })}
-            {filtered.length === 0 && (
+            {filteredAppointments.length === 0 && (
               <tr>
                 <td colSpan={7} className="py-10 text-center text-slate-400">
                   No appointments in this category.

@@ -1,10 +1,22 @@
 /* eslint-disable react-refresh/only-export-components */
+// ============================================================
+// AUTH CONTEXT (PROVIDES `useAuth()` TO THE ENTIRE REACT APP)
+//
+// Exposes:
+//   - user               : current logged-in patient or staff object (or null)
+//   - login()            : calls backend /api/auth/login + shows welcome transition
+//   - register()         : calls backend /api/auth/register
+//   - registerStaff()    : calls backend /api/auth/register-staff
+//   - logout()           : clears localStorage session + shows goodbye transition
+// ============================================================
+
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AuthLoadingScreen } from "@/components/common/AuthLoadingScreen";
 import { authService } from "@/services/auth.service";
 
 const AuthContext = createContext(null);
 
+// Transition overlay timing constants (in milliseconds)
 const FADE_DURATION_MS = 300;
 const MIN_LOGIN_MS = 2250;
 const POST_LOGIN_HOLD_MS = 800;
@@ -32,6 +44,10 @@ export function AuthProvider({ children }) {
   const rafRef = useRef(null);
   const logoutInFlightRef = useRef(false);
 
+  // ------------------------------------------------------------
+  // 1. LOADING OVERLAY ANIMATION HELPERS (VISUAL ONLY)
+  // ------------------------------------------------------------
+
   const clearScheduled = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
@@ -53,11 +69,7 @@ export function AuthProvider({ children }) {
   const showTransition = useCallback(
     (next) => {
       clearScheduled();
-      setTransition({
-        mounted: true,
-        visible: false,
-        ...next,
-      });
+      setTransition({ mounted: true, visible: false, ...next });
       rafRef.current = window.requestAnimationFrame(() => {
         rafRef.current = window.requestAnimationFrame(() => {
           rafRef.current = null;
@@ -85,6 +97,7 @@ export function AuthProvider({ children }) {
     setTransition(INITIAL_TRANSITION);
   }, [clearScheduled]);
 
+  // Keep React user state in sync when session changes in localStorage or another tab
   const syncUser = useCallback(() => {
     setUser(authService.currentUser());
   }, []);
@@ -99,6 +112,10 @@ export function AuthProvider({ children }) {
     };
   }, [syncUser, clearScheduled]);
 
+  // ------------------------------------------------------------
+  // 2. AUTH ACTIONS (LOGIN, REGISTER, LOGOUT)
+  // ------------------------------------------------------------
+
   const login = useCallback(
     async (email, password, role) => {
       const normalizedRole = role === "staff" ? "staff" : "patient";
@@ -107,7 +124,7 @@ export function AuthProvider({ children }) {
       showTransition({
         mode: "login",
         role: normalizedRole,
-        title: "Signing you in…",
+        title: "Signing you in...",
         subtitle:
           normalizedRole === "staff"
             ? "Verifying your staff credentials"
@@ -127,8 +144,8 @@ export function AuthProvider({ children }) {
           title: firstName ? `Welcome back, ${firstName}!` : "Welcome back!",
           subtitle:
             (loggedIn?.role || normalizedRole) === "staff"
-              ? "Preparing your staff workspace…"
-              : "Opening your patient portal…",
+              ? "Preparing your staff workspace..."
+              : "Opening your patient portal...",
         }));
 
         setUser(loggedIn);
@@ -169,7 +186,7 @@ export function AuthProvider({ children }) {
       showTransition({
         mode: "logout",
         role: currentRole,
-        title: "Signing you out…",
+        title: "Signing you out...",
         subtitle:
           currentRole === "staff"
             ? "Safely ending your staff session"

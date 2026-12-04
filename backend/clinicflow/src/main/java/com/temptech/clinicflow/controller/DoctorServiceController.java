@@ -23,7 +23,13 @@ import com.temptech.clinicflow.repository.ClinicServiceRepository;
 import com.temptech.clinicflow.repository.DoctorClinicServiceRepository;
 import com.temptech.clinicflow.repository.DoctorRepository;
 
-// Connects the doctor_services table: which doctor handles which service
+// ============================================================
+// OWNER   : Padilla
+// FEATURE : Feature 7 - Doctor-to-Service Assignments
+//
+// Frontend connection: frontend/clinicflow/src/api/doctorServiceApi.js
+// Database table     : doctor_services (many-to-many join table)
+// ============================================================
 
 @RestController
 @RequestMapping("/api/doctor-services")
@@ -36,13 +42,15 @@ public class DoctorServiceController {
     public DoctorServiceController(
             DoctorClinicServiceRepository linkRepository,
             DoctorRepository doctorRepository,
-            ClinicServiceRepository serviceRepository) {
+            ClinicServiceRepository serviceRepository
+    ) {
         this.linkRepository = linkRepository;
         this.doctorRepository = doctorRepository;
         this.serviceRepository = serviceRepository;
     }
 
-    // GET /api/doctor-services  -> [{doctorId: 1, serviceId: 2}, ...]
+    // GET /api/doctor-services
+    // Returns all links like [{ doctorId: 1, serviceId: 2 }, ...]
     @GetMapping
     public List<Map<String, Object>> listAll() {
         List<Map<String, Object>> result = new ArrayList<>();
@@ -55,21 +63,24 @@ public class DoctorServiceController {
         return result;
     }
 
-    // PUT /api/doctor-services/1  body: {"serviceIds": [1, 2]}
+    // PUT /api/doctor-services/{doctorId}   body: { "serviceIds": [1, 2] }
+    // Replaces the list of services assigned to one doctor
     @PutMapping("/{doctorId}")
     @Transactional
     public List<Map<String, Object>> save(
             @PathVariable Integer doctorId,
-            @RequestBody Map<String, List<Integer>> body) {
+            @RequestBody Map<String, List<Integer>> body
+    ) {
+        Doctor doctor = doctorRepository.findById(doctorId).orElse(null);
+        if (doctor == null) {
+            throw new NotFoundException("Doctor not found: " + doctorId);
+        }
 
-        Doctor doctor = doctorRepository.findById(doctorId)
-                .orElseThrow(() -> new NotFoundException("Doctor not found: " + doctorId));
-
-        // 1. Delete existing links for this doctor
+        // Step 1: Delete the doctor's previous service assignments
         linkRepository.deleteByDoctor_DoctorId(doctorId);
         linkRepository.flush();
 
-        // 2. Save deduplicated links
+        // Step 2: Deduplicate incoming service IDs
         List<Integer> rawIds = body != null ? body.get("serviceIds") : null;
         Set<Integer> uniqueIds = new LinkedHashSet<>();
         if (rawIds != null) {
@@ -79,9 +90,13 @@ public class DoctorServiceController {
                 }
             }
         }
+
+        // Step 3: Save each new doctor-service link
         for (Integer serviceId : uniqueIds) {
-            ClinicService service = serviceRepository.findById(serviceId)
-                    .orElseThrow(() -> new NotFoundException("Service not found: " + serviceId));
+            ClinicService service = serviceRepository.findById(serviceId).orElse(null);
+            if (service == null) {
+                throw new NotFoundException("Service not found: " + serviceId);
+            }
             DoctorClinicService link = new DoctorClinicService();
             link.setDoctor(doctor);
             link.setService(service);

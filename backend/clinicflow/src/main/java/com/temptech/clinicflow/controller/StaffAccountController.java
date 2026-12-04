@@ -16,6 +16,14 @@ import org.springframework.web.bind.annotation.RestController;
 import com.temptech.clinicflow.service.AuthService;
 import com.temptech.clinicflow.service.RequestSupport;
 
+// ============================================================
+// OWNER   : Padilla
+// FEATURE : Staff Accounts Management (API Endpoints)
+//
+// Frontend connection: frontend/clinicflow/src/api/staffApi.js
+// Business logic     : AuthService.java
+// ============================================================
+
 @RestController
 @RequestMapping("/api/staff/accounts")
 public class StaffAccountController {
@@ -26,16 +34,23 @@ public class StaffAccountController {
         this.authService = authService;
     }
 
+    // GET /api/staff/accounts
+    // Returns all staff login accounts
     @GetMapping
     public List<Map<String, Object>> listStaffAccounts() {
         return authService.getAllStaffAccounts();
     }
 
+    // POST /api/staff/accounts
+    // Creates a new staff portal account
     @PostMapping
     public ResponseEntity<Map<String, Object>> createStaffAccount(@RequestBody Map<String, String> payload) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(authService.createStaffAccount(payload));
+        Map<String, Object> created = authService.createStaffAccount(payload);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
+    // PATCH /api/staff/accounts/{staffId}/status
+    // Activates or deactivates a staff account
     @PatchMapping("/{staffId}/status")
     public Map<String, Object> updateStaffStatus(
             @PathVariable Integer staffId,
